@@ -1,0 +1,56 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float _padding[3];
+};
+
+// Binding 0: 이전 프레임 파티클 상태
+layout(std430, binding = 0) readonly buffer InputNodes {
+    ClothNode nodesIn[];
+};
+
+// Binding 1: 다음 프레임 파티클 상태 (핑퐁)
+layout(std430, binding = 1) writeonly buffer OutputNodes {
+    ClothNode nodesOut[];
+};
+
+// Binding 4: CG Solver가 완성해둔 속도 변화량 dv
+layout(std430, binding = 4) readonly buffer DeltaV {
+    vec4 dv[];
+};
+
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time;
+    uint totalElements;
+    uint targetIndex; // 0: r_dot_r_old, 1: c_dot_q, 2: r_dot_r_new
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+const uint WIDTH = 50;
+const uint HEIGHT = 50;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= WIDTH * HEIGHT) return;
+
+    ClothNode current = nodesIn[index];
+    
+    if (current.isFixed < 0.5) {
+        // CG Solver가 구한 dv를 더해 최종 속도 도출
+        current.vel.xyz += dv[index].xyz;
+        // 새로운 속도를 바탕으로 위치 적분
+        current.pos.xyz += current.vel.xyz * pc.dt;
+    }
+
+    // 결과를 Output 버퍼(Binding 1)에 기록
+    nodesOut[index] = current;
+}

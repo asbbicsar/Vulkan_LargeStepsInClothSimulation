@@ -1,0 +1,63 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float u;
+    float v;
+    float _padding;
+};
+
+// Binding 0: 현재 파티클 상태 (isFixed 필터용)
+layout(std430, binding = 0) readonly buffer InputNodes {
+    ClothNode nodesIn[];
+};
+
+// Binding 1: 이전 패스(ComputeVectorB)에서 구한 벡터 b
+layout(std430, binding = 3) readonly buffer VectorB {
+    vec4 b[];
+};
+
+// Binding 2: 우리가 앞으로 구해나갈 속도 변화량 (초기화)
+layout(std430, binding = 4) writeonly buffer DeltaV {
+    vec4 dv[];
+};
+
+// Binding 3: 잔차 벡터 (초기화)
+layout(std430, binding = 5) writeonly buffer Residual {
+    vec4 r[];
+};
+
+// Binding 4: 탐색 방향 벡터 (초기화) (c)
+layout(std430, binding = 6) writeonly buffer SearchDir {
+    vec4 c[];
+};
+
+const uint WIDTH = 50;
+const uint HEIGHT = 50;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= WIDTH * HEIGHT) return;
+
+    // 1. 제약 조건 필터링 값 (isFixed가 1.0이면 0.0, 아니면 1.0)
+    float filterVal = (nodesIn[index].isFixed > 0.5) ? 0.0 : 1.0;
+
+    // 2. dv 초기화 (dv = 0)
+    dv[index] = vec4(0.0);
+
+    // 3. r 초기화 (r = filter(b)) (r = filter(b - Adv)에서 dv=0이므로 r = filter(b) 적용))
+    vec3 r_val = b[index].xyz * filterVal;
+    r[index] = vec4(r_val, 0.0);
+
+    // 4. c 초기화 
+    // 논문 수식 c = filter(P^-1 * r) 이지만, 
+    // 초기 구현 편의를 위해 P = I 로 가정하고 c = filter(r) 적용.
+    vec3 c_val = r_val * filterVal;
+    c[index] = vec4(c_val, 0.0);
+}

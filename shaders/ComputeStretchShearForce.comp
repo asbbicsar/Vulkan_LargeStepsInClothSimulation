@@ -1,0 +1,164 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float u;
+    float v;
+    float _padding;
+};
+
+struct TriangleElement {
+    uint p1;
+    uint p2;
+    uint p3;
+    float restArea;
+    float inv_du1;
+    float inv_dv1;
+    float inv_du2;
+    float inv_dv2;
+};
+
+// 입력: 현재 파티클 상태
+layout(std430, binding = 0) readonly buffer InputNodes {
+    ClothNode nodesIn[];
+};
+
+// 출력: 계산된 초기 힘 f_0 저장용 버퍼 (CG 솔버의 우변 벡터 b를 만드는데 사용됨)
+layout(std430, binding = 2) writeonly buffer ForceBuffer {
+    vec4 f0[];
+};
+
+layout(std430, binding = 11) readonly buffer TriangleElements {
+    TriangleElement triElements[];
+};
+
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time;
+    uint totalElements;
+    uint targetIndex; // 0: r_dot_r_old, 1: c_dot_q, 2: r_dot_r_new
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+const float stretchStiffness = 2.0e6;
+const float stretchDamping   = 2.0e4;
+const float shearStiffness   = 2.0e5;
+const float shearDamping     = 2.0e3;
+const vec3  gravity          = vec3(0.0, -9.8, 0.0);
+const float density          = 1.0;
+
+const vec3 windVelocity = vec3(0.0, 0.0, 10.0);
+const float windCoefficient = 2.0; // 15.0 -> 2.0 으로 대폭 감소
+const float airDrag = 1.0;         // 발산을 막아주는 절대 방패 (전방위 저항)
+
+void main() {
+    uint localIdx = gl_GlobalInvocationID.x;
+    if (localIdx >= pc.groupCount) return;
+
+    uint elementIdx = pc.groupOffset + localIdx;
+    TriangleElement tri = triElements[elementIdx];
+
+    vec3 x1 = nodesIn[tri.p1].pos.xyz;
+    vec3 x2 = nodesIn[tri.p2].pos.xyz;
+    vec3 x3 = nodesIn[tri.p3].pos.xyz;
+    
+    vec3 v1 = nodesIn[tri.p1].vel.xyz;
+    vec3 v2 = nodesIn[tri.p2].vel.xyz;
+    vec3 v3 = nodesIn[tri.p3].vel.xyz;
+
+    vec3 dx1 = x2 - x1;
+    vec3 dx2 = x3 - x1;
+
+    vec3 dv1 = v2 - v1;
+    vec3 dv2 = v3 - v1;
+
+    // 1. 상태 행렬 (w_u, w_v) 계산
+    vec3 w_u = dx1 * tri.inv_du1 + dx2 * tri.inv_du2;
+    vec3 w_v = dx1 * tri.inv_dv1 + dx2 * tri.inv_dv2;
+
+    vec3 dw_u = dv1 * tri.inv_du1 + dv2 * tri.inv_du2;
+    vec3 dw_v = dv1 * tri.inv_dv1 + dv2 * tri.inv_dv2;
+
+    float len_wu = length(w_u);
+    float len_wv = length(w_v);
+    float a = tri.restArea;
+
+    vec3 n_u = (len_wu > 1e-6) ? (w_u / len_wu) : vec3(0.0);
+    vec3 n_v = (len_wv > 1e-6) ? (w_v / len_wv) : vec3(0.0);
+
+    // ==========================================
+    // 2. Stretch (늘어남/압축) 힘 계산
+    // ==========================================
+    float C_u = a * (len_wu - 1.0);
+    float C_v = a * (len_wv - 1.0);
+
+    float dot_Cu = a * dot(n_u, dw_u);
+    float dot_Cv = a * dot(n_v, dw_v);
+    
+    // 편미분 (∂w / ∂x)
+    vec3 dwu_dx2 = n_u * tri.inv_du1;
+    vec3 dwu_dx3 = n_u * tri.inv_du2;
+    vec3 dwv_dx2 = n_v * tri.inv_dv1;
+    vec3 dwv_dx3 = n_v * tri.inv_dv2;
+
+    vec3 f_stretch_2 = -stretchStiffness * a * (C_u * dwu_dx2 + C_v * dwv_dx2);
+    vec3 f_stretch_3 = -stretchStiffness * a * (C_u * dwu_dx3 + C_v * dwv_dx3);
+    
+    vec3 d_stretch_2 = -stretchDamping * a * (dot_Cu * dwu_dx2 + dot_Cv * dwv_dx2);
+    vec3 d_stretch_3 = -stretchDamping * a * (dot_Cu * dwu_dx3 + dot_Cv * dwv_dx3);
+
+    f_stretch_2 += d_stretch_2;
+    f_stretch_3 += d_stretch_3;
+    
+    vec3 f_stretch_1 = -(f_stretch_2 + f_stretch_3); // 작용-반작용의 법칙
+
+    // ==========================================
+    // 3. Shear (전단) 힘 계산
+    // ==========================================
+    // 전단 조건 C_s = a * (w_u · w_v)
+    float C_s = a * dot(w_u, w_v);
+    float dot_Cs = a * (dot(dw_u, w_v) + dot(w_u, dw_v));
+    
+    vec3 dCs_dx2 = a * (tri.inv_du1 * w_v + tri.inv_dv1 * w_u);
+    vec3 dCs_dx3 = a * (tri.inv_du2 * w_v + tri.inv_dv2 * w_u);
+
+    vec3 f_shear_2 = -shearStiffness * C_s * dCs_dx2;
+    vec3 f_shear_3 = -shearStiffness * C_s * dCs_dx3;
+    
+    vec3 d_shear_2 = -shearDamping * dot_Cs * dCs_dx2;
+    vec3 d_shear_3 = -shearDamping * dot_Cs * dCs_dx3;
+
+    f_shear_2 += d_shear_2;
+    f_shear_3 += d_shear_3;
+    vec3 f_shear_1 = -(f_shear_2 + f_shear_3);
+
+    // ==========================================
+    // 4. 최종 합산 및 버퍼 기록
+    // ==========================================
+    vec3 force1 = f_stretch_1 + f_shear_1;
+    vec3 force2 = f_stretch_2 + f_shear_2;
+    vec3 force3 = f_stretch_3 + f_shear_3;
+
+    // 삼각형 면적에 비례하여 중력을 각 꼭짓점에 1/3씩 분배
+    vec3 gForce = (a * density / 3.0) * gravity;
+    force1 += gForce; 
+    force2 += gForce; 
+    force3 += gForce;
+
+    // 고정점 처리
+    if (nodesIn[tri.p1].isFixed > 0.5) force1 = vec3(0.0);
+    if (nodesIn[tri.p2].isFixed > 0.5) force2 = vec3(0.0);
+    if (nodesIn[tri.p3].isFixed > 0.5) force3 = vec3(0.0);
+
+    // ★ 컬러링(32비트) 덕분에 서로 다른 삼각형이 동일한 정점을 동시에 건드리지 않습니다!
+    f0[tri.p1].xyz += force1;
+    f0[tri.p2].xyz += force2;
+    f0[tri.p3].xyz += force3;
+}

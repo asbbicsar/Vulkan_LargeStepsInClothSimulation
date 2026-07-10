@@ -1,8 +1,8 @@
-# Vulkan PBD
+# Vulkan Large Steps in Cloth Simulation
 
-이 프로젝트는 Vulkan API를 사용하여 구현한 PBD 방식의 옷감 시뮬레이션입니다. 저장소 용량 최적화와 이식성을 위해 Vulkan SDK는 포함되어 있지 않으며, 환경 변수를 통해 로컬 SDK를 참조합니다.
+이 프로젝트는 Vulkan API를 사용하여 Large Steps in Cloth Simulation (David Baraff, Andrew Witkin, 1998)을 구현한 옷감 시뮬레이션입니다. 저장소 용량 최적화와 이식성을 위해 Vulkan SDK는 포함되어 있지 않으며, 환경 변수를 통해 로컬 SDK를 참조합니다.
 
-This project is a cloth simulation implemented by PBD using the Vulkan API. To optimize storage space and portability, the Vulkan SDK is not included, and the local SDK is referenced via environment variables.
+This project is a cloth simulation implemented 'Large Steps in Cloth Simulation' (David Baraff, Andrew Witkin, 1998) using the Vulkan API. To optimize storage space and portability, the Vulkan SDK is not included, and the local SDK is referenced via environment variables.
 
 ---
 
