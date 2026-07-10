@@ -1,0 +1,22 @@
+#version 450
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, binding = 9) buffer CGResultBuffer {
+    float r_dot_r_old;
+    float c_dot_q;
+    float r_dot_r_new;
+    float alpha;
+    float beta;
+    float padding[3];
+} cg;
+
+void main() {
+    float denom = cg.r_dot_r_old;
+    if (abs(denom) < 1e-7) denom = 1e-7;
+    
+    // beta = delta_new / delta_old
+    cg.beta = cg.r_dot_r_new / denom;
+    
+    // 다음 루프를 위해 delta_old를 delta_new로 업데이트
+    cg.r_dot_r_old = cg.r_dot_r_new;
+}

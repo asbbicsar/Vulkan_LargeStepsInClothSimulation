@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.14)
-project(Vulkan_PBD_Sim)
+project(LargeSteps_Sim)
 
 # Standard C++ version
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(SOURCES 
-    src/Vulkan_PBD.cpp
+    src/LargeSteps.cpp
 )
 include(FetchContent)
 

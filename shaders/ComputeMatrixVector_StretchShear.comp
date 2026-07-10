@@ -1,0 +1,160 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float u;
+    float v;
+    float _padding;
+};
+
+struct TriangleElement {
+    uint p1; uint p2; uint p3;
+    float restArea;
+    float inv_du1; float inv_dv1;
+    float inv_du2; float inv_dv2;
+};
+
+layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
+layout(std430, binding = 6) readonly buffer SearchDir { vec4 c[]; };
+layout(std430, binding = 11) readonly buffer TriangleElements { TriangleElement triElements[]; };
+layout(std430, binding = 13) buffer DFCBuffer { vec4 df_c[]; };
+
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time;
+    uint totalElements;
+    uint targetIndex;
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+const float stretchStiffness = 2.0e6;
+const float stretchDamping   = 2.0e4;
+const float shearStiffness   = 2.0e5;
+const float shearDamping     = 2.0e3;
+
+const float windCoefficient = 2.0; // Force 셰이더와 반드시 동일해야 함
+const float airDrag = 1.0;         // Force 셰이더와 반드시 동일해야 함
+
+void main() {
+    uint localIdx = gl_GlobalInvocationID.x;
+    if (localIdx >= pc.groupCount) return;
+
+    uint elementIdx = pc.groupOffset + localIdx;
+    TriangleElement tri = triElements[elementIdx];
+
+    vec3 x1 = nodesIn[tri.p1].pos.xyz; 
+    vec3 x2 = nodesIn[tri.p2].pos.xyz; 
+    vec3 x3 = nodesIn[tri.p3].pos.xyz;
+    vec3 v1 = nodesIn[tri.p1].vel.xyz;
+    vec3 v2 = nodesIn[tri.p2].vel.xyz;
+    vec3 v3 = nodesIn[tri.p3].vel.xyz;
+    vec3 c1 = c[tri.p1].xyz; 
+    vec3 c2 = c[tri.p2].xyz; 
+    vec3 c3 = c[tri.p3].xyz; //SearchDir
+
+    vec3 dx1 = x2 - x1; vec3 dx2 = x3 - x1;
+    vec3 dc1 = c2 - c1; vec3 dc2 = c3 - c1;
+    vec3 dv1 = v2 - v1; vec3 dv2 = v3 - v1;
+
+    // 1. 상태 행렬 및 변화율(Derivative) 계산
+    vec3 w_u = dx1 * tri.inv_du1 + dx2 * tri.inv_du2;
+    vec3 w_v = dx1 * tri.inv_dv1 + dx2 * tri.inv_dv2;
+
+    // c에 대한 변화율
+    vec3 dw_u = dc1 * tri.inv_du1 + dc2 * tri.inv_du2;
+    vec3 dw_v = dc1 * tri.inv_dv1 + dc2 * tri.inv_dv2;
+
+    // v에 대한 변화율
+    vec3 dot_w_u = dv1 * tri.inv_du1 + dv2 * tri.inv_du2;
+    vec3 dot_w_v = dv1 * tri.inv_dv1 + dv2 * tri.inv_dv2;
+    
+    float len_wu = length(w_u); float len_wv = length(w_v);
+    float a = tri.restArea;
+
+    vec3 n_u = (len_wu > 1e-6) ? (w_u / len_wu) : vec3(0.0);
+    vec3 n_v = (len_wv > 1e-6) ? (w_v / len_wv) : vec3(0.0);
+
+    // ==========================================
+    // 2. Stretch 힘의 미분 (Jacobian * v0)
+    // ==========================================
+    float C_u = a * (len_wu - 1.0);
+    float C_v = a * (len_wv - 1.0);
+
+    // c에 대한 C 미분
+    float dC_u = a * dot(n_u, dw_u);
+    float dC_v = a * dot(n_v, dw_v);
+
+    // v에 대한 C 미분
+    float dot_C_u = a * dot(n_u, dot_w_u);
+    float dot_C_v = a * dot(n_v, dot_w_v);
+
+    // t에 대한 C 미분
+    float dot_C_s = a * (dot(dot_w_u, w_v) + dot(w_u, dot_w_v));
+
+    // c를 곱한 Hessian 항
+    vec3 dn_u = (len_wu > 1e-6) ? (dw_u - n_u * dot(n_u, dw_u)) / len_wu : vec3(0.0);
+    vec3 dn_v = (len_wv > 1e-6) ? (dw_v - n_v * dot(n_v, dw_v)) / len_wv : vec3(0.0);
+
+    vec3 term_u_elastic = stretchStiffness * (dC_u * n_u + C_u * dn_u);
+    vec3 term_v_elastic = stretchStiffness * (dC_v * n_v + C_v * dn_v);
+
+    vec3 term_u_damping_dx = stretchDamping * (dot_C_u * dn_u);
+    vec3 term_v_damping_dx = stretchDamping * (dot_C_v * dn_v);
+
+    vec3 term_u_damping_dv = stretchDamping * (dC_u * n_u);
+    vec3 term_v_damping_dv = stretchDamping * (dC_v * n_v);
+
+    vec3 term_u = pc.dt * term_u_damping_dv + (pc.dt * pc.dt) * (term_u_elastic + term_u_damping_dx);
+    vec3 term_v = pc.dt * term_v_damping_dv + (pc.dt * pc.dt) * (term_v_elastic + term_v_damping_dx);
+
+    vec3 df_stretch_2 = -a * (term_u * tri.inv_du1 + term_v * tri.inv_dv1);
+    vec3 df_stretch_3 = -a * (term_u * tri.inv_du2 + term_v * tri.inv_dv2);
+    vec3 df_stretch_1 = -(df_stretch_2 + df_stretch_3);
+
+    // ==========================================
+    // 3. Shear 힘의 미분 (Jacobian * v0)
+    // ==========================================
+    float C_s = a * dot(w_u, w_v);
+    float dC_s = a * (dot(dw_u, w_v) + dot(w_u, dw_v));
+
+    vec3 dCs_dx2 = a * (tri.inv_du1 * w_v + tri.inv_dv1 * w_u);
+    vec3 dCs_dx3 = a * (tri.inv_du2 * w_v + tri.inv_dv2 * w_u);
+
+    vec3 d_dCs_dx2 = a * (tri.inv_du1 * dw_v + tri.inv_dv1 * dw_u);
+    vec3 d_dCs_dx3 = a * (tri.inv_du2 * dw_v + tri.inv_dv2 * dw_u);
+
+    vec3 term_shear_2 = shearStiffness * (dC_s * dCs_dx2 + C_s * d_dCs_dx2);
+    vec3 term_shear_3 = shearStiffness * (dC_s * dCs_dx3 + C_s * d_dCs_dx3);
+
+    vec3 term_damping_dx_2 = shearDamping * (dot_C_s * d_dCs_dx2);
+    vec3 term_damping_dx_3 = shearDamping * (dot_C_s * d_dCs_dx3);
+
+    vec3 term_damping_dv_2 = shearDamping * (dC_s * dCs_dx2);
+    vec3 term_damping_dv_3 = shearDamping * (dC_s * dCs_dx3);
+
+    vec3 df_shear_2 = -((pc.dt * pc.dt) * (term_shear_2 + term_damping_dx_2) + pc.dt * term_damping_dv_2);
+    vec3 df_shear_3 = -((pc.dt * pc.dt) * (term_shear_3 + term_damping_dx_3) + pc.dt * term_damping_dv_3);
+    vec3 df_shear_1 = -(df_shear_2 + df_shear_3);
+
+    // ==========================================
+    // 4. 버퍼 누적 (컬러링 보장)
+    // ==========================================
+    vec3 df_1 = df_stretch_1 + df_shear_1;
+    vec3 df_2 = df_stretch_2 + df_shear_2;
+    vec3 df_3 = df_stretch_3 + df_shear_3;
+
+    if (nodesIn[tri.p1].isFixed > 0.5) df_1 = vec3(0.0);
+    if (nodesIn[tri.p2].isFixed > 0.5) df_2 = vec3(0.0);
+    if (nodesIn[tri.p3].isFixed > 0.5) df_3 = vec3(0.0);
+
+    df_c[tri.p1].xyz += df_1;
+    df_c[tri.p2].xyz += df_2;
+    df_c[tri.p3].xyz += df_3;
+}
