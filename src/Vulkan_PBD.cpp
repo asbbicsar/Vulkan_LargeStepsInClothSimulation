@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <chrono>
 #include <vector>
-#include <map>
 #include <cstring>
 #include <cstdlib>
 #include <cstdint>
@@ -78,9 +77,7 @@ struct ClothNode {
 
     glm::vec4 normal;
     float isFixed;
-    float u;
-    float v;
-    float _padding;
+    float _padding[3];
 
     static VkVertexInputBindingDescription getBindingDescription() {
         VkVertexInputBindingDescription bindingDescription{};
@@ -104,215 +101,23 @@ struct ClothNode {
         attributeDescriptions[1].format = VK_FORMAT_R32G32B32A32_SFLOAT;
         attributeDescriptions[1].offset = offsetof(ClothNode, color);
 
+        //attributeDescriptions[2].binding = 0;
+        //attributeDescriptions[2].location = 2;
+        //attributeDescriptions[2].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        //attributeDescriptions[2].offset = offsetof(ClothNode, color);
+        //
+        //attributeDescriptions[3].binding = 0;
+        //attributeDescriptions[3].location = 3;
+        //attributeDescriptions[3].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        //attributeDescriptions[3].offset = offsetof(ClothNode, normal);
+        //
+        //attributeDescriptions[4].binding = 0;
+        //attributeDescriptions[4].location = 4;
+        //attributeDescriptions[4].format = VK_FORMAT_R32_SFLOAT;
+        //attributeDescriptions[4].offset = offsetof(ClothNode, isFixed);
+
         return attributeDescriptions;
     }
-};
-
-struct TriangleElement {
-    uint32_t p1, p2, p3;
-    float restArea;
-    float inv_du1, inv_dv1, inv_du2, inv_dv2;
-};
-struct DihedralBendElement {
-    uint32_t p1, p2; // 공유하는 엣지의 두 꼭짓점
-    uint32_t p3, p4; // 인접한 두 삼각형의 나머지 꼭짓점들
-
-    float restAngle; // 초기 구부러짐 각도 (보통 평면이면 0)
-	float _padding[3]; // 16바이트 정렬을 위해 패딩
-};
-struct ColorGroup {
-    uint32_t offset;
-    uint32_t count;
-};
-template<typename T>
-struct ColoredElements {
-    std::vector<T> reorderedElements;
-    std::vector<ColorGroup> groups;
-};
-
-ColoredElements<TriangleElement> colorTriangleElements(
-    const std::vector<TriangleElement>& elements, 
-    uint32_t numParticles
-) {
-    std::vector<std::vector<TriangleElement>> colorGroups;
-
-    // 핵심 최적화: 각 파티클이 어떤 색상에 속해있는지를 32비트 정수의 '비트'로 저장합니다.
-    // (예: 0번 비트가 1이면 Color 0에 속함, 2번 비트가 1이면 Color 2에 속함)
-    std::vector<uint32_t> particleUsedColors(numParticles, 0U);
-
-    for (const auto& c : elements) {
-        // 세 파티클이 이미 사용 중인 색상들의 합집합을 비트 단위 OR 연산으로 한 번에 구합니다.
-        uint32_t usedMask = particleUsedColors[c.p1] | particleUsedColors[c.p2] | particleUsedColors[c.p3];
-
-        int color = 0;
-        // lowest valid bit (0인 가장 낮은 비트 자리수)를 찾습니다.
-        while ((usedMask & (1U << color)) != 0) {
-            color++;
-            if (color >= 32) {
-                throw std::runtime_error("The number of colors exceeds 32. The mesh is too complex.");
-            }
-        }
-
-        // 새로운 색상 그룹이 필요하면 할당
-        if (color == colorGroups.size()) {
-            colorGroups.push_back(std::vector<TriangleElement>());
-        }
-
-        // 해당 색상 그룹에 삼각형 추가
-        colorGroups[color].push_back(c);
-
-        // 해당 파티클들에 현재 색상(비트)이 사용되었음을 표시
-        uint32_t colorBit = (1U << color);
-        particleUsedColors[c.p1] |= colorBit;
-        particleUsedColors[c.p2] |= colorBit;
-        particleUsedColors[c.p3] |= colorBit;
-    }
-
-    // Vulkan 버퍼에 올리기 위해 1차원 배열로 Flattening
-    ColoredElements<TriangleElement> result;
-    uint32_t currentOffset = 0;
-
-    for (const auto& group : colorGroups) {
-        ColorGroup cg;
-        cg.offset = currentOffset;
-        cg.count = static_cast<uint32_t>(group.size());
-        result.groups.push_back(cg);
-
-        result.reorderedElements.insert(result.reorderedElements.end(), group.begin(), group.end());
-        currentOffset += cg.count;
-    }
-
-    return result;
-}
-
-ColoredElements<DihedralBendElement> colorBendElements(
-    const std::vector<DihedralBendElement>& elements,
-    uint32_t numParticles
-) {
-    std::vector<std::vector<DihedralBendElement>> colorGroups;
-    std::vector<uint64_t> particleUsedColors(numParticles, 0ULL);
-
-    for (const auto& c : elements) {
-        // 네 파티클이 이미 사용 중인 색상들의 합집합을 비트 단위 OR 연산으로 한 번에 구합니다.
-        uint64_t usedMask = particleUsedColors[c.p1] | particleUsedColors[c.p2] 
-            | particleUsedColors[c.p3] | particleUsedColors[c.p4];
-
-        int color = 0;
-        // lowest valid bit (0인 가장 낮은 비트 자리수)를 찾음
-        while ((usedMask & (1ULL << color)) != 0) {
-            color++;
-            if (color >= 64) {
-                throw std::runtime_error("The number of colors exceeds 64. The mesh is too complex.");
-            }
-        }
-
-        // 새로운 색상 그룹이 필요하면 할당
-        if (color == colorGroups.size()) {
-            colorGroups.push_back(std::vector<DihedralBendElement>());
-        }
-
-        // 해당 색상 그룹에 BendElement 추가
-        colorGroups[color].push_back(c);
-
-        // 해당 파티클들에 현재 색상(비트)이 사용되었음을 표시
-        uint64_t colorBit = (1ULL << color);
-        particleUsedColors[c.p1] |= colorBit;
-        particleUsedColors[c.p2] |= colorBit;
-        particleUsedColors[c.p3] |= colorBit;
-        particleUsedColors[c.p4] |= colorBit;
-    }
-
-    // Vulkan 버퍼에 올리기 위해 1차원 배열로 Flattening
-    ColoredElements<DihedralBendElement> result;
-    uint32_t currentOffset = 0;
-
-    for (const auto& group : colorGroups) {
-        ColorGroup cg;
-        cg.offset = currentOffset;
-        cg.count = static_cast<uint32_t>(group.size());
-        result.groups.push_back(cg);
-
-        result.reorderedElements.insert(result.reorderedElements.end(), group.begin(), group.end());
-        currentOffset += cg.count;
-    }
-
-    return result;
-}
-
-void generateElementsAndColors(
-    const std::vector<ClothNode>& nodes,
-    const std::vector<uint32_t>& indices,
-    ColoredElements<TriangleElement>& outTriColoring,
-    ColoredElements<DihedralBendElement>& outBendColoring
-) {
-    std::vector<TriangleElement> triElements;
-    // 엣지 공유를 찾기 위한 맵 (Key: 정렬된 엣지 양끝점, Value: 날개점 p3)
-    std::map<std::pair<uint32_t, uint32_t>, std::vector<uint32_t>> edgeToWings;
-
-    // 1. 삼각형 요소 생성
-    for (size_t i = 0; i < indices.size(); i += 3) {
-        uint32_t p1 = indices[i];
-        uint32_t p2 = indices[i + 1];
-        uint32_t p3 = indices[i + 2];
-
-        // 초기 (u, v) 차이 및 면적 계산
-        float du1 = nodes[p2].u - nodes[p1].u;
-        float dv1 = nodes[p2].v - nodes[p1].v;
-        float du2 = nodes[p3].u - nodes[p1].u;
-        float dv2 = nodes[p3].v - nodes[p1].v;
-
-        float det = du1 * dv2 - du2 * dv1;
-        float restArea = 0.5f * std::abs(det);
-        float invDet = 1.0f / det;
-
-        TriangleElement tri{};
-        tri.p1 = p1; tri.p2 = p2; tri.p3 = p3;
-        tri.restArea = restArea;
-        tri.inv_du1 = dv2 * invDet;
-        tri.inv_dv1 = -du2 * invDet;
-        tri.inv_du2 = -dv1 * invDet;
-        tri.inv_dv2 = du1 * invDet;
-        triElements.push_back(tri);
-
-        // 엣지 맵에 등록 (Bend 요소 생성을 위함)
-        auto addEdge = [&](uint32_t a, uint32_t b, uint32_t wing) {
-            uint32_t min_p = std::min(a, b);
-            uint32_t max_p = std::max(a, b);
-            edgeToWings[{min_p, max_p}].push_back(wing);
-            };
-        addEdge(p1, p2, p3);
-        addEdge(p2, p3, p1);
-        addEdge(p3, p1, p2);
-    }
-
-    // 2. 이면각(Bend) 요소 생성
-    std::vector<DihedralBendElement> bendElements;
-    for (const auto& pair : edgeToWings) {
-        // 내부 엣지인 경우에만 (두 개의 삼각형이 공유)
-        if (pair.second.size() == 2) {
-            DihedralBendElement bend{};
-            bend.p1 = pair.first.first;
-            bend.p2 = pair.first.second;
-            bend.p3 = pair.second[0]; // 날개 1
-            bend.p4 = pair.second[1]; // 날개 2
-            bend.restAngle = 0.0f;    // 평면 옷감 가정
-            bendElements.push_back(bend);
-        }
-    }
-
-    // 3. 32비트 / 64비트 컬러링 수행 (이전 답변의 함수 사용)
-    outTriColoring = colorTriangleElements(triElements, nodes.size());
-    outBendColoring = colorBendElements(bendElements, nodes.size());
-}
-
-
-struct CGResult {
-    float r_dot_r_old;
-    float c_dot_q;
-    float r_dot_r_new;
-    float alpha;
-    float beta;
-    float padding[3];
 };
 
 struct UniformBufferObject {
@@ -324,10 +129,6 @@ struct UniformBufferObject {
 struct MeshPushConstants {
     float dt;
     float u_Time;
-    uint32_t totalElements;
-	uint32_t targetIndex; //(0: r_dot_r_old, 1 : c_dot_q, 2 : r_dot_r_new)
-    uint32_t groupOffset;
-    uint32_t groupCount;
 };
 
 static std::vector<ClothNode> generateClothNodes(uint32_t width, uint32_t height, float spacing) {
@@ -339,27 +140,16 @@ static std::vector<ClothNode> generateClothNodes(uint32_t width, uint32_t height
             ClothNode node{};
 
             float posX = x * spacing - (width * spacing) / 2.0f;
-            //float posY = (y * spacing - (height * spacing) / 2.0f); 
-            //float posZ = 0.0f;
-            float posY = 0.6f; // 공중(위쪽)에 띄움
-            float posZ = (y * spacing - (height * spacing) / 2.0f);
-            node.pos = glm::vec4(posX, posY, posZ, 0.0f);
+            float posY = (y * spacing - (height * spacing) / 2.0f) + 2.0f;
+            node.pos = glm::vec4(posX, posY, posY, 0.0f);
 
             node.vel = glm::vec4(0.0f);
 
-            node.color = glm::vec4(0.0f, x / (float)width, y / (float)height, 0.0f);
-			//node.color = glm::vec4(0.0f, 0.0f, 0.5f, 0.0f);
+            node.color = glm::vec4(x / (float)width, y / (float)height, 1.0f, 0.0f);
 
-            node.normal = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            node.normal = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
 
-            node.isFixed = (y == height - 1) && (x == 0 || x == width - 1) ? 1.0f : 0.0f;
-            //node.isFixed = (y == 0) && (x == 0 || x == width - 1) ? 1.0f : 0.0f;
-            //node.isFixed = (y == 0) && (x == 0) ? 0.0f : 1.0f;
-
-            node.u = static_cast<float>(x) / static_cast<float>(width > 1 ? width - 1 : 1);
-            node.v = static_cast<float>(y) / static_cast<float>(height > 1 ? height - 1 : 1);
-            //node.u = x * spacing;
-			//node.v = y * spacing;
+            node.isFixed = (y == 0) && (x == 0 || x == width-1) ? 1.0f : 0.0f;
 
             nodes.push_back(node);
         }
@@ -388,10 +178,8 @@ static std::vector<uint32_t> generateClothIndices(uint32_t width, uint32_t heigh
     return indices;
 }
 
-const std::vector<ClothNode> nodes = generateClothNodes(50, 50, 0.02f);
-const std::vector<uint32_t> indices = generateClothIndices(50, 50);
-ColoredElements<TriangleElement> triColoring;
-ColoredElements<DihedralBendElement> bendColoring;
+const std::vector<ClothNode> nodes = generateClothNodes(16, 16, 0.1f);
+const std::vector<uint32_t> indices = generateClothIndices(16, 16);
 
 class HelloTriangleApplication {
 public:
@@ -422,33 +210,10 @@ private:
     std::vector<VkImageView> swapChainImageViews;
     std::vector<VkFramebuffer> swapChainFramebuffers;
 
-    VkImage depthImage;
-    VkDeviceMemory depthImageMemory;
-    VkImageView depthImageView;
-
     VkRenderPass renderPass;
     VkDescriptorSetLayout computeDescriptorSetLayout;
     VkPipelineLayout computePipelineLayout;
-
-    VkPipeline computeStretchShearForcePipeline;
-    VkPipeline computeBendForcePipeline;
-    //VkPipeline computeVectorBPipeline;
-    VkPipeline computeVectorB_StretchShearPipeline;
-    VkPipeline computeVectorB_BendPipeline;
-    VkPipeline computeVectorB_NodesPipeline;
-    VkPipeline computeInitCGPipeline;
-    //VkPipeline computeMatrixVectorMultiplyPipeline;
-    VkPipeline computeMatrixVector_StretchShearPipeline;
-    VkPipeline computeMatrixVector_BendPipeline;
-    VkPipeline computeMatrixVector_NodesPipeline;
-    VkPipeline computeDotProductRRPipeline;
-    VkPipeline computeDotProductCQPipeline;
-    VkPipeline computeFinalReductPipeline;
-    VkPipeline updateXandRPipeline;
-    VkPipeline updateCPipeline;
-    VkPipeline computeAlphaPipeline;
-    VkPipeline computeBetaPipeline;
-    VkPipeline integratePipeline;
+    VkPipeline computePipeline;
 
     VkDescriptorSetLayout descriptorSetLayout;
     VkPipelineLayout pipelineLayout;
@@ -458,35 +223,12 @@ private:
 
     std::vector<VkBuffer> shaderStorageBuffers;
     std::vector<VkDeviceMemory> shaderStorageBuffersMemory;
-    VkBuffer forceBuffer;
-    VkDeviceMemory forceBufferMemory;
-    VkBuffer vectorBBuffer;
-    VkDeviceMemory vectorBBufferMemory;
-    VkBuffer deltaVBuffer;
-    VkDeviceMemory deltaVBufferMemory;
-    VkBuffer residualBuffer;
-    VkDeviceMemory residualBufferMemory;
-    VkBuffer searchDirBuffer;
-    VkDeviceMemory searchDirBufferMemory;
-    VkBuffer vectorQBuffer;
-    VkDeviceMemory vectorQBufferMemory;
-    VkBuffer partialSumsBuffer;
-    VkDeviceMemory partialSumsBufferMemory;
-    VkBuffer CGResultBuffer;
-    VkDeviceMemory CGResultBufferMemory;
     VkBuffer indexBuffer;
     VkDeviceMemory indexBufferMemory;
-    VkBuffer triangleElementBuffer;
-    VkDeviceMemory triangleElementBufferMemory;
-    VkBuffer bendElementBuffer;
-    VkDeviceMemory bendElementBufferMemory;
-    VkBuffer dfv_dfcBuffer;
-    VkDeviceMemory dfv_dfcBufferMemory;
 
     std::vector<VkBuffer> uniformBuffers;
     std::vector<VkDeviceMemory> uniformBuffersMemory;
     std::vector<void*> uniformBuffersMapped;
-
 
     VkDescriptorPool descriptorPool;
     std::vector<VkDescriptorSet> computeDescriptorSets;
@@ -517,7 +259,6 @@ private:
     }
 
     void initVulkan() {
-        generateElementsAndColors(nodes, indices, triColoring, bendColoring);
         createInstance();
         setupDebugMessenger();
         createSurface();
@@ -530,7 +271,6 @@ private:
         createDescriptorSetLayout();
         createComputePipeline();
         createGraphicsPipeline();
-        createDepthResources();
         createFramebuffers();
         createCommandPool();
         createShaderStorageBuffer();
@@ -562,9 +302,6 @@ private:
         }
 
         vkDestroySwapchainKHR(device, swapChain, nullptr);
-        vkDestroyImageView(device, depthImageView, nullptr);
-        vkDestroyImage(device, depthImage, nullptr);
-        vkFreeMemory(device, depthImageMemory, nullptr);
     }
 
     void cleanup() {
@@ -572,27 +309,8 @@ private:
 
         vkDestroyPipeline(device, graphicsPipeline, nullptr);
         vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
-        //vkDestroyPipeline(device, computeForcePipeline, nullptr);
-        vkDestroyPipeline(device, computeStretchShearForcePipeline, nullptr);
-        vkDestroyPipeline(device, computeBendForcePipeline, nullptr);
-        //vkDestroyPipeline(device, computeVectorBPipeline, nullptr);
-		vkDestroyPipeline(device, computeVectorB_StretchShearPipeline, nullptr);
-        vkDestroyPipeline(device, computeVectorB_BendPipeline, nullptr);
-        vkDestroyPipeline(device, computeVectorB_NodesPipeline, nullptr);
-        vkDestroyPipeline(device, computeInitCGPipeline, nullptr);
-        //vkDestroyPipeline(device, computeMatrixVectorMultiplyPipeline, nullptr);
-        vkDestroyPipeline(device, computeMatrixVector_StretchShearPipeline, nullptr);
-        vkDestroyPipeline(device, computeMatrixVector_BendPipeline, nullptr);
-        vkDestroyPipeline(device, computeMatrixVector_NodesPipeline, nullptr);
-        vkDestroyPipeline(device, computeDotProductRRPipeline, nullptr);
-        vkDestroyPipeline(device, computeDotProductCQPipeline, nullptr);
-        vkDestroyPipeline(device, computeFinalReductPipeline, nullptr);
-        vkDestroyPipeline(device, updateXandRPipeline, nullptr);
-        vkDestroyPipeline(device, updateCPipeline, nullptr);
-        vkDestroyPipeline(device, computeAlphaPipeline, nullptr);
-        vkDestroyPipeline(device, computeBetaPipeline, nullptr);
-        vkDestroyPipeline(device, integratePipeline, nullptr);
-		vkDestroyPipelineLayout(device, computePipelineLayout, nullptr);
+        vkDestroyPipeline(device, computePipeline, nullptr); // 컴퓨트 파이프라인 파괴 추가
+        vkDestroyPipelineLayout(device, computePipelineLayout, nullptr);
         vkDestroyRenderPass(device, renderPass, nullptr);
 
         for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
@@ -601,29 +319,6 @@ private:
             vkDestroyBuffer(device, shaderStorageBuffers[i], nullptr);
             vkFreeMemory(device, shaderStorageBuffersMemory[i], nullptr);
         }
-
-        vkDestroyBuffer(device, forceBuffer, nullptr);
-        vkFreeMemory(device, forceBufferMemory, nullptr);
-        vkDestroyBuffer(device, vectorBBuffer, nullptr);
-        vkFreeMemory(device, vectorBBufferMemory, nullptr);
-        vkDestroyBuffer(device, deltaVBuffer, nullptr);
-        vkFreeMemory(device, deltaVBufferMemory, nullptr);
-        vkDestroyBuffer(device, residualBuffer, nullptr);
-        vkFreeMemory(device, residualBufferMemory, nullptr);
-        vkDestroyBuffer(device, searchDirBuffer, nullptr);
-        vkFreeMemory(device, searchDirBufferMemory, nullptr);
-        vkDestroyBuffer(device, vectorQBuffer, nullptr);
-        vkFreeMemory(device, vectorQBufferMemory, nullptr);
-        vkDestroyBuffer(device, partialSumsBuffer, nullptr);
-        vkFreeMemory(device, partialSumsBufferMemory, nullptr);
-        vkDestroyBuffer(device, CGResultBuffer, nullptr);
-        vkFreeMemory(device, CGResultBufferMemory, nullptr);
-        vkDestroyBuffer(device, triangleElementBuffer, nullptr);
-        vkFreeMemory(device, triangleElementBufferMemory, nullptr);
-        vkDestroyBuffer(device, bendElementBuffer, nullptr);
-        vkFreeMemory(device, bendElementBufferMemory, nullptr);
-        vkDestroyBuffer(device, dfv_dfcBuffer, nullptr);
-        vkFreeMemory(device, dfv_dfcBufferMemory, nullptr);
 
         vkDestroyBuffer(device, indexBuffer, nullptr);
         vkFreeMemory(device, indexBufferMemory, nullptr);
@@ -669,8 +364,6 @@ private:
 
         createSwapChain();
         createImageViews();
-        // 렌더패스나 파이프라인 재생성 전에 호출
-        createDepthResources();
         createFramebuffers();
     }
 
@@ -899,25 +592,10 @@ private:
         colorAttachmentRef.attachment = 0;
         colorAttachmentRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
-        VkAttachmentDescription depthAttachment{};
-        depthAttachment.format = VK_FORMAT_D32_SFLOAT; // 깊이 버퍼 포맷 (지원 여부 체크 함수 구현 필요)
-        depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
-        depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depthAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        depthAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depthAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        depthAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        VkAttachmentReference depthAttachmentRef{};
-        depthAttachmentRef.attachment = 1; // Color가 0번이므로 Depth는 1번
-        depthAttachmentRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
         VkSubpassDescription subpass{};
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpass.colorAttachmentCount = 1;
         subpass.pColorAttachments = &colorAttachmentRef;
-        subpass.pDepthStencilAttachment = &depthAttachmentRef;
 
         VkSubpassDependency dependency{};
         dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
@@ -927,11 +605,10 @@ private:
         dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 
-        std::array<VkAttachmentDescription, 2> attachments = { colorAttachment, depthAttachment };
         VkRenderPassCreateInfo renderPassInfo{};
         renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        renderPassInfo.attachmentCount = static_cast<uint32_t>(attachments.size());
-        renderPassInfo.pAttachments = attachments.data();
+        renderPassInfo.attachmentCount = 1;
+        renderPassInfo.pAttachments = &colorAttachment;
         renderPassInfo.subpassCount = 1;
         renderPassInfo.pSubpasses = &subpass;
         renderPassInfo.dependencyCount = 1;
@@ -960,6 +637,15 @@ private:
         }
     }
     void createComputePipeline() {
+        auto computeShaderCode = readFile("shaders/ComputeShader.comp.spv"); // 컴파일된 스피어브이 파일
+        VkShaderModule computeShaderModule = createShaderModule(computeShaderCode);
+
+        VkPipelineShaderStageCreateInfo shaderStageInfo{};
+        shaderStageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shaderStageInfo.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        shaderStageInfo.module = computeShaderModule;
+        shaderStageInfo.pName = "main";
+
         // Push Constant 설정 (dt 전달용)
         VkPushConstantRange pushConstantRange{};
         pushConstantRange.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -973,49 +659,16 @@ private:
         pipelineLayoutInfo.pushConstantRangeCount = 1;
         pipelineLayoutInfo.pPushConstantRanges = &pushConstantRange;
 
-        if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &computePipelineLayout) != VK_SUCCESS) {
-            throw std::runtime_error("failed to create compute pipeline layout!");
-        }
+        vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &computePipelineLayout);
 
-        auto createPipeline = [&](const std::string& shaderPath, VkPipeline& pipeline) {
-            auto shaderCode = readFile(shaderPath);
-            VkShaderModule shaderModule = createShaderModule(shaderCode);
+        VkComputePipelineCreateInfo pipelineInfo{};
+        pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        pipelineInfo.layout = computePipelineLayout;
+        pipelineInfo.stage = shaderStageInfo;
 
-            VkPipelineShaderStageCreateInfo stageInfo{};
-            stageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            stageInfo.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-            stageInfo.module = shaderModule;
-            stageInfo.pName = "main";
+        vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &computePipeline);
 
-            VkComputePipelineCreateInfo pipelineInfo{};
-            pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-            pipelineInfo.layout = computePipelineLayout;
-            pipelineInfo.stage = stageInfo;
-
-            if (vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS) {
-                throw std::runtime_error("failed to create compute pipeline: " + shaderPath);
-            }
-            vkDestroyShaderModule(device, shaderModule, nullptr);
-            };
-
-        //createPipeline("shaders/ComputeForce.comp.spv", computeForcePipeline);
-        createPipeline("shaders/ComputeStretchShearForce.comp.spv", computeStretchShearForcePipeline);
-        createPipeline("shaders/ComputeBendForce.comp.spv", computeBendForcePipeline);
-        createPipeline("shaders/ComputeVectorB_StretchShear.comp.spv", computeVectorB_StretchShearPipeline);
-        createPipeline("shaders/ComputeVectorB_Bend.comp.spv", computeVectorB_BendPipeline);
-        createPipeline("shaders/ComputeVectorB_Nodes.comp.spv", computeVectorB_NodesPipeline);
-        createPipeline("shaders/ComputeInitCG.comp.spv", computeInitCGPipeline);
-        createPipeline("shaders/ComputeMatrixVector_StretchShear.comp.spv", computeMatrixVector_StretchShearPipeline);
-        createPipeline("shaders/ComputeMatrixVector_Bend.comp.spv", computeMatrixVector_BendPipeline);
-        createPipeline("shaders/ComputeMatrixVector_Nodes.comp.spv", computeMatrixVector_NodesPipeline);
-        createPipeline("shaders/ComputeDotProduct_RR.comp.spv", computeDotProductRRPipeline);
-        createPipeline("shaders/ComputeDotProduct_CQ.comp.spv", computeDotProductCQPipeline);
-        createPipeline("shaders/ComputeFinalReduct.comp.spv", computeFinalReductPipeline);
-        createPipeline("shaders/UpdateXandR.comp.spv", updateXandRPipeline);
-        createPipeline("shaders/UpdateC.comp.spv", updateCPipeline); // (알고리즘의 c를 업데이트하는 역할)
-        createPipeline("shaders/ComputeAlpha.comp.spv", computeAlphaPipeline);
-        createPipeline("shaders/ComputeBeta.comp.spv", computeBetaPipeline);
-        createPipeline("shaders/Integrate.comp.spv", integratePipeline);
+        vkDestroyShaderModule(device, computeShaderModule, nullptr);
     }
     void createGraphicsPipeline() {
         auto vertShaderCode = readFile("shaders/VertexShader.vert.spv");
@@ -1089,15 +742,6 @@ private:
         colorBlending.blendConstants[2] = 0.0f;
         colorBlending.blendConstants[3] = 0.0f;
 
-        // VkGraphicsPipelineCreateInfo 생성 전에 다음 구조체를 추가합니다.
-        VkPipelineDepthStencilStateCreateInfo depthStencil{};
-        depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-        depthStencil.depthTestEnable = VK_TRUE;       // 깊이 테스트 활성화
-        depthStencil.depthWriteEnable = VK_TRUE;      // 깊이 버퍼 쓰기 활성화
-        depthStencil.depthCompareOp = VK_COMPARE_OP_LESS; // 더 작은 Z값(더 가까운 값)일 때 통과
-        depthStencil.depthBoundsTestEnable = VK_FALSE;
-        depthStencil.stencilTestEnable = VK_FALSE;
-
         std::vector<VkDynamicState> dynamicStates = {
             VK_DYNAMIC_STATE_VIEWPORT,
             VK_DYNAMIC_STATE_SCISSOR
@@ -1126,7 +770,6 @@ private:
         pipelineInfo.pRasterizationState = &rasterizer;
         pipelineInfo.pMultisampleState = &multisampling;
         pipelineInfo.pColorBlendState = &colorBlending;
-        pipelineInfo.pDepthStencilState = &depthStencil;
         pipelineInfo.pDynamicState = &dynamicState;
         pipelineInfo.layout = pipelineLayout;
         pipelineInfo.renderPass = renderPass;
@@ -1145,16 +788,15 @@ private:
         swapChainFramebuffers.resize(swapChainImageViews.size());
 
         for (size_t i = 0; i < swapChainImageViews.size(); i++) {
-            std::array<VkImageView, 2> attachments = {
-                swapChainImageViews[i],
-                depthImageView // 새로 생성한 깊이 이미지 뷰
+            VkImageView attachments[] = {
+                swapChainImageViews[i]
             };
 
             VkFramebufferCreateInfo framebufferInfo{};
             framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
             framebufferInfo.renderPass = renderPass;
-            framebufferInfo.attachmentCount = static_cast<uint32_t>(attachments.size());
-            framebufferInfo.pAttachments = attachments.data();
+            framebufferInfo.attachmentCount = 1;
+            framebufferInfo.pAttachments = attachments;
             framebufferInfo.width = swapChainExtent.width;
             framebufferInfo.height = swapChainExtent.height;
             framebufferInfo.layers = 1;
@@ -1176,75 +818,6 @@ private:
         if (vkCreateCommandPool(device, &poolInfo, nullptr, &commandPool) != VK_SUCCESS) {
             throw std::runtime_error("failed to create graphics command pool!");
         }
-    }
-
-    void createDepthResources() {
-        VkFormat depthFormat = findDepthFormat();
-
-        // 1. 깊이 이미지 생성 (크기는 스왑체인 해상도와 동일하게)
-        createImage(swapChainExtent.width, swapChainExtent.height, depthFormat,
-            VK_IMAGE_TILING_OPTIMAL,
-            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            depthImage, depthImageMemory);
-
-        // 2. 깊이 이미지 뷰 생성
-        depthImageView = createImageView(depthImage, depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
-    }
-
-    void createImage(uint32_t width, uint32_t height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage& image, VkDeviceMemory& imageMemory) {
-        VkImageCreateInfo imageInfo{};
-        imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        imageInfo.imageType = VK_IMAGE_TYPE_2D;
-        imageInfo.extent.width = width;
-        imageInfo.extent.height = height;
-        imageInfo.extent.depth = 1;
-        imageInfo.mipLevels = 1;
-        imageInfo.arrayLayers = 1;
-        imageInfo.format = format;
-        imageInfo.tiling = tiling;
-        imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        imageInfo.usage = usage;
-        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
-        imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-        if (vkCreateImage(device, &imageInfo, nullptr, &image) != VK_SUCCESS) {
-            throw std::runtime_error("failed to create image!");
-        }
-
-        VkMemoryRequirements memRequirements;
-        vkGetImageMemoryRequirements(device, image, &memRequirements);
-
-        VkMemoryAllocateInfo allocInfo{};
-        allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        allocInfo.allocationSize = memRequirements.size;
-        allocInfo.memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties); // 기존 버퍼 생성 시 만든 함수 재사용
-
-        if (vkAllocateMemory(device, &allocInfo, nullptr, &imageMemory) != VK_SUCCESS) {
-            throw std::runtime_error("failed to allocate image memory!");
-        }
-
-        vkBindImageMemory(device, image, imageMemory, 0);
-    }
-
-    VkImageView createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags) {
-        VkImageViewCreateInfo viewInfo{};
-        viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        viewInfo.image = image;
-        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        viewInfo.format = format;
-        viewInfo.subresourceRange.aspectMask = aspectFlags;
-        viewInfo.subresourceRange.baseMipLevel = 0;
-        viewInfo.subresourceRange.levelCount = 1;
-        viewInfo.subresourceRange.baseArrayLayer = 0;
-        viewInfo.subresourceRange.layerCount = 1;
-
-        VkImageView imageView;
-        if (vkCreateImageView(device, &viewInfo, nullptr, &imageView) != VK_SUCCESS) {
-            throw std::runtime_error("failed to create texture image view!");
-        }
-
-        return imageView;
     }
 
     void createShaderStorageBuffer() {
@@ -1283,64 +856,6 @@ private:
         }
         vkDestroyBuffer(device, stagingBuffer, nullptr);
         vkFreeMemory(device, stagingBufferMemory, nullptr);
-
-        uint32_t particleCount = static_cast<uint32_t>(nodes.size());
-        VkDeviceSize vectorBufferSize = sizeof(glm::vec4) * particleCount;
-
-        const uint32_t WORKGROUP_SIZE = 64;
-        uint32_t groupCountX = (particleCount + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
-        VkDeviceSize partialSumsBufferSize = sizeof(float) * groupCountX;
-
-        VkDeviceSize scalarBufferSize = sizeof(CGResult);
-
-        createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, forceBuffer, forceBufferMemory);
-        createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, vectorBBuffer, vectorBBufferMemory);
-        createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, deltaVBuffer, deltaVBufferMemory);
-        createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, residualBuffer, residualBufferMemory);
-        createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, searchDirBuffer, searchDirBufferMemory);
-        createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, vectorQBuffer, vectorQBufferMemory);
-
-        createBuffer(partialSumsBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, partialSumsBuffer, partialSumsBufferMemory);
-
-        createBuffer(scalarBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, CGResultBuffer, CGResultBufferMemory);
-        
-		createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, dfv_dfcBuffer, dfv_dfcBufferMemory);
-
-
-        VkDeviceSize triBufferSize = sizeof(TriangleElement) * triColoring.reorderedElements.size();
-        VkBuffer triStagingBuffer;
-        VkDeviceMemory triStagingBufferMemory;
-        createBuffer(triBufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, triStagingBuffer, triStagingBufferMemory);
-
-        void* triData;
-        vkMapMemory(device, triStagingBufferMemory, 0, triBufferSize, 0, &triData);
-        memcpy(triData, triColoring.reorderedElements.data(), (size_t)triBufferSize);
-        vkUnmapMemory(device, triStagingBufferMemory);
-
-        createBuffer(triBufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, triangleElementBuffer, triangleElementBufferMemory);
-        copyBuffer(triStagingBuffer, triangleElementBuffer, triBufferSize);
-
-        vkDestroyBuffer(device, triStagingBuffer, nullptr);
-        vkFreeMemory(device, triStagingBufferMemory, nullptr);
-
-
-
-        VkDeviceSize bendBufferSize = sizeof(DihedralBendElement) * bendColoring.reorderedElements.size();
-        VkBuffer bendStagingBuffer;
-        VkDeviceMemory bendStagingBufferMemory;
-        createBuffer(bendBufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, bendStagingBuffer, bendStagingBufferMemory);
-
-        void* bendData;
-        vkMapMemory(device, bendStagingBufferMemory, 0, bendBufferSize, 0, &bendData);
-        memcpy(bendData, bendColoring.reorderedElements.data(), (size_t)bendBufferSize);
-        vkUnmapMemory(device, bendStagingBufferMemory);
-
-        // GPU 전용(DEVICE_LOCAL)으로 최종 버퍼 생성
-        createBuffer(bendBufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, bendElementBuffer, bendElementBufferMemory);
-        copyBuffer(bendStagingBuffer, bendElementBuffer, bendBufferSize);
-
-        vkDestroyBuffer(device, bendStagingBuffer, nullptr);
-        vkFreeMemory(device, bendStagingBufferMemory, nullptr);
     }
 
     void createIndexBuffer() {
@@ -1355,7 +870,7 @@ private:
         memcpy(data, indices.data(), (size_t)bufferSize);
         vkUnmapMemory(device, stagingBufferMemory);
         
-        createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, indexBuffer, indexBufferMemory);
+        createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, indexBuffer, indexBufferMemory);
         
         copyBuffer(stagingBuffer, indexBuffer, bufferSize);
         
@@ -1383,7 +898,7 @@ private:
         poolSizes[0].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT);
 
         poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        poolSizes[1].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) * 16;
+        poolSizes[1].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) * 2;
 
         VkDescriptorPoolCreateInfo poolInfo{};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1429,22 +944,19 @@ private:
         }
     }
     void createComputeDescriptorSetLayout() {
-        // 0: In State, 1: Out State, 2: Force, 3: VectorB, 4: DeltaV, 
-        // 5: Residual, 6: SearchDir, 7: VectorQ, 8: PartialSums, 9: FinalDelta
-        // 10: IndexBuffer (Topology)
-		// 11: TriangleElementBuffer, 12: DihedralBendElementBuffer, 13: DFVBuffer
-        std::array<VkDescriptorSetLayoutBinding, 14> layoutBindings{};
-        for (int i = 0; i < 14; i++) {
-            layoutBindings[i].binding = i;
-            layoutBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            layoutBindings[i].descriptorCount = 1;
-            layoutBindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-            layoutBindings[i].pImmutableSamplers = nullptr;
-        }
+        std::array<VkDescriptorSetLayoutBinding, 2> layoutBindings{};
+        layoutBindings[0].binding = 0;
+        layoutBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        layoutBindings[0].descriptorCount = 1;
+        layoutBindings[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        layoutBindings[1].binding = 1;
+        layoutBindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        layoutBindings[1].descriptorCount = 1;
+        layoutBindings[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
         VkDescriptorSetLayoutCreateInfo layoutInfo{};
         layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        layoutInfo.bindingCount = static_cast<uint32_t>(layoutBindings.size());
+        layoutInfo.bindingCount = 2;
         layoutInfo.pBindings = layoutBindings.data();
 
         if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &computeDescriptorSetLayout) != VK_SUCCESS) {
@@ -1453,6 +965,8 @@ private:
     }
 
     void createComputeDescriptorSets() {
+        computeDescriptorSets.resize(MAX_FRAMES_IN_FLIGHT);
+
         std::vector<VkDescriptorSetLayout> layouts(MAX_FRAMES_IN_FLIGHT, computeDescriptorSetLayout);
         VkDescriptorSetAllocateInfo allocInfo{};
         allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -1466,59 +980,31 @@ private:
         }
 
         for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
-            // --- 1. Ping-Pong Buffer ---
-            VkDescriptorBufferInfo inStateInfo{};
-            inStateInfo.buffer = shaderStorageBuffers[(i + 1) % MAX_FRAMES_IN_FLIGHT]; // Previous frame buffer (Read)
-            inStateInfo.offset = 0;
-            inStateInfo.range = VK_WHOLE_SIZE;
+            VkDescriptorBufferInfo inBufferInfo{};
+            inBufferInfo.buffer = shaderStorageBuffers[(i + 1) % MAX_FRAMES_IN_FLIGHT]; // 우리가 만든 SSBO
+            inBufferInfo.offset = 0;
+            inBufferInfo.range = sizeof(ClothNode) * nodes.size();
 
-            VkDescriptorBufferInfo outStateInfo{};
-            outStateInfo.buffer = shaderStorageBuffers[i];                             // Current frame buffer (Write)
-            outStateInfo.offset = 0;
-            outStateInfo.range = VK_WHOLE_SIZE;
+            VkDescriptorBufferInfo outBufferInfo{};
+            outBufferInfo.buffer = shaderStorageBuffers[i]; // 우리가 만든 SSBO
+            outBufferInfo.offset = 0;
+            outBufferInfo.range = sizeof(ClothNode) * nodes.size();
 
-            // --- 2. Single Buffer ---
-            VkDescriptorBufferInfo forceInfo{ forceBuffer, 0, VK_WHOLE_SIZE };
-            VkDescriptorBufferInfo vectorBInfo{ vectorBBuffer, 0, VK_WHOLE_SIZE };
-            VkDescriptorBufferInfo deltaVInfo{ deltaVBuffer, 0, VK_WHOLE_SIZE };
-            VkDescriptorBufferInfo residualInfo{ residualBuffer, 0, VK_WHOLE_SIZE };
-            VkDescriptorBufferInfo searchDirInfo{ searchDirBuffer, 0, VK_WHOLE_SIZE };
-            VkDescriptorBufferInfo vectorQInfo{ vectorQBuffer, 0, VK_WHOLE_SIZE };
-            VkDescriptorBufferInfo partialSumsInfo{ partialSumsBuffer, 0, VK_WHOLE_SIZE };
-            VkDescriptorBufferInfo CGResultInfo{ CGResultBuffer, 0, VK_WHOLE_SIZE };
-			VkDescriptorBufferInfo indexInfo{ indexBuffer, 0, VK_WHOLE_SIZE };
-			VkDescriptorBufferInfo triangleElementInfo{ triangleElementBuffer, 0, VK_WHOLE_SIZE };
-            VkDescriptorBufferInfo bendElementInfo{ bendElementBuffer,0,VK_WHOLE_SIZE };
-			VkDescriptorBufferInfo dfvInfo{ dfv_dfcBuffer, 0, VK_WHOLE_SIZE };
+            std::array<VkWriteDescriptorSet, 2> descriptorWrites{};
+            descriptorWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            descriptorWrites[0].dstSet = computeDescriptorSets[i];
+            descriptorWrites[0].dstBinding = 0;
+            descriptorWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            descriptorWrites[0].descriptorCount = 1;
+            descriptorWrites[0].pBufferInfo = &inBufferInfo;
+            descriptorWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            descriptorWrites[1].dstSet = computeDescriptorSets[i];
+            descriptorWrites[1].dstBinding = 1;
+            descriptorWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            descriptorWrites[1].descriptorCount = 1;
+            descriptorWrites[1].pBufferInfo = &outBufferInfo;
 
-            // --- 3. WriteDescriptorSet ---
-            std::array<VkWriteDescriptorSet, 14> descriptorWrites{};
-
-            auto addWrite = [&](uint32_t binding, VkDescriptorBufferInfo* bufferInfo) {
-                descriptorWrites[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                descriptorWrites[binding].dstSet = computeDescriptorSets[i];
-                descriptorWrites[binding].dstBinding = binding;
-                descriptorWrites[binding].dstArrayElement = 0;
-                descriptorWrites[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                descriptorWrites[binding].descriptorCount = 1;
-                descriptorWrites[binding].pBufferInfo = bufferInfo;
-                };
-
-            addWrite(0, &inStateInfo);
-            addWrite(1, &outStateInfo);
-            addWrite(2, &forceInfo);
-            addWrite(3, &vectorBInfo);
-            addWrite(4, &deltaVInfo);
-            addWrite(5, &residualInfo);
-            addWrite(6, &searchDirInfo);
-            addWrite(7, &vectorQInfo);
-            addWrite(8, &partialSumsInfo);
-            addWrite(9, &CGResultInfo);
-			addWrite(10, &indexInfo);
-			addWrite(11, &triangleElementInfo);
-			addWrite(12, &bendElementInfo);
-            addWrite(13, &dfvInfo);
-            vkUpdateDescriptorSets(device, static_cast<uint32_t>(descriptorWrites.size()), descriptorWrites.data(), 0, nullptr);
+            vkUpdateDescriptorSets(device, 2, descriptorWrites.data(), 0, nullptr);
         }
     }
     void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer& buffer, VkDeviceMemory& bufferMemory) {
@@ -1614,181 +1100,17 @@ private:
         if (vkBeginCommandBuffer(commandBuffer, &beginInfo) != VK_SUCCESS) {
             throw std::runtime_error("failed to begin recording command buffer!");
         }
-
-        auto addComputeBarrier = [&]() {
-            VkMemoryBarrier barrier{};
-            barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-            barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-            vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-            };
-        auto addTransferToComputeBarrier = [&](VkBuffer buffer) {
-            VkBufferMemoryBarrier barrier{};
-            barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-            barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.buffer = buffer;
-            barrier.offset = 0;
-            barrier.size = VK_WHOLE_SIZE;
-
-            vkCmdPipelineBarrier(
-                commandBuffer,
-                VK_PIPELINE_STAGE_TRANSFER_BIT,        // 출발: Transfer 단계
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,  // 도착: Compute 단계
-                0, 0, nullptr, 1, &barrier, 0, nullptr
-            );
-            };
-
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computePipeline);
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computePipelineLayout,
             0, 1, &computeDescriptorSets[currentFrame], 0, nullptr);
 		MeshPushConstants pc{};
-		pc.dt = 0.02f;
+		pc.dt = 0.002f;
 		static float time = 0.0f;
 		time += pc.dt;
 		pc.u_Time = time;
-        const uint32_t WORKGROUP_SIZE = 64;
-        uint32_t particleCount = static_cast<uint32_t>(nodes.size());
-        uint32_t groupCountX = (particleCount + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
-        uint32_t triangleCount = static_cast<uint32_t>(indices.size() / 3);
-        uint32_t triangleGroupCountX = (triangleCount + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
-        pc.totalElements = particleCount;
+        //std::cout << "Time : " << pc.u_time << std::endl;
         vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-
-        auto dispatchColorGroups = [&](const std::vector<ColorGroup>& groups, VkPipeline pipeline) {
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            for (const auto& group : groups) {
-                pc.groupOffset = group.offset;
-                pc.groupCount = group.count;
-                vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-
-                uint32_t groupDispatchX = (group.count + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
-                vkCmdDispatch(commandBuffer, groupDispatchX, 1, 1);
-                addComputeBarrier();
-            }
-            };
-
-        // ==========================================
-        // 1. 초기 힘 계산 (Calculate f0)
-        // ==========================================
-        vkCmdFillBuffer(commandBuffer, forceBuffer, 0, VK_WHOLE_SIZE, 0);
-        addTransferToComputeBarrier(forceBuffer);
-
-        dispatchColorGroups(triColoring.groups, computeStretchShearForcePipeline);
-        dispatchColorGroups(bendColoring.groups, computeBendForcePipeline);
-
-        // ==========================================
-        // 2. Vector B 계산 (Calculate b)
-        // ==========================================
-        vkCmdFillBuffer(commandBuffer, dfv_dfcBuffer, 0, VK_WHOLE_SIZE, 0);
-        addTransferToComputeBarrier(dfv_dfcBuffer);
-
-        // Jacobian * v0 누적
-        dispatchColorGroups(triColoring.groups, computeVectorB_StretchShearPipeline);
-        dispatchColorGroups(bendColoring.groups, computeVectorB_BendPipeline);
-
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeVectorB_NodesPipeline);
-        pc.totalElements = particleCount;
-        vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-        vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-        addComputeBarrier();
-
-        // ==========================================
-        // 3. CG 초기화 (Init CG)
-        // ==========================================
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeInitCGPipeline);
-        vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-        addComputeBarrier();
-
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
-        vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-        addComputeBarrier();
-
-        // 부분합 Reduction을 위해 totalElements를 groupCountX로 일시 변경
-        pc.totalElements = groupCountX;
-		pc.targetIndex = 0; // r_dot_r_ild
-        vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeFinalReductPipeline);
         vkCmdDispatch(commandBuffer, 1, 1, 1);
-        addComputeBarrier();
-
-        // ==========================================
-        // 4. CG Solver 루프
-        // ==========================================
-        int cgIterations = 50;
-        for (int i = 0; i < cgIterations; i++) {
-            // 4.1. q = A * c
-            vkCmdFillBuffer(commandBuffer, dfv_dfcBuffer, 0, VK_WHOLE_SIZE, 0); // df_c 용도로 재사용
-            addTransferToComputeBarrier(dfv_dfcBuffer);
-            
-            // 파티클 연산을 위해 복구
-            pc.totalElements = particleCount;
-            vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            dispatchColorGroups(triColoring.groups, computeMatrixVector_StretchShearPipeline);
-            dispatchColorGroups(bendColoring.groups, computeMatrixVector_BendPipeline);
-
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeMatrixVector_NodesPipeline);
-            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-            addComputeBarrier();
-
-            // 4.2. c_dot_q 계산 -> cg.c_dot_q 에 저장
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductCQPipeline);
-            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-            addComputeBarrier();
-
-            pc.totalElements = groupCountX;
-			pc.targetIndex = 1; // c_dot_q
-            vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeFinalReductPipeline);
-            vkCmdDispatch(commandBuffer, 1, 1, 1);
-            addComputeBarrier();
-
-            // 4.3. Alpha 계산 (단일 쓰레드: cg.alpha = r_dot_r_old / c_dot_q)
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeAlphaPipeline);
-            vkCmdDispatch(commandBuffer, 1, 1, 1);
-            addComputeBarrier();
-
-            // 4.4. dv 와 r 업데이트
-            pc.totalElements = particleCount;
-            vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, updateXandRPipeline);
-            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-            addComputeBarrier();
-
-            // 4.5. r_dot_r_new 계산
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
-            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-            addComputeBarrier();
-
-            pc.totalElements = groupCountX;
-			pc.targetIndex = 2; // r_dot_r_new
-            vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeFinalReductPipeline);
-            vkCmdDispatch(commandBuffer, 1, 1, 1);
-            addComputeBarrier();
-
-            // 4.6. Beta 계산 (단일 쓰레드: cg.beta = r_dot_r_new / r_dot_r_old; r_dot_r_old = r_dot_r_new)
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeBetaPipeline);
-            vkCmdDispatch(commandBuffer, 1, 1, 1);
-            addComputeBarrier();
-
-            // 4.7. Update c
-            pc.totalElements = particleCount;
-            vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, updateCPipeline);
-            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-            addComputeBarrier();
-        }
-
-        // ==========================================
-        // 5. Integration (최종 위치 업데이트)
-        // ==========================================
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, integratePipeline);
-        vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-
-
-
 
         VkBufferMemoryBarrier barrier{};
         barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
@@ -1814,11 +1136,9 @@ private:
         renderPassInfo.renderArea.offset = { 0, 0 };
         renderPassInfo.renderArea.extent = swapChainExtent;
 
-        std::array<VkClearValue, 2> clearValues{};
-        clearValues[0].color = { {0.0f, 0.0f, 0.0f, 1.0f} };
-        clearValues[1].depthStencil = { 1.0f, 0 }; // 깊이를 1.0(가장 먼 값)으로 초기화
-        renderPassInfo.clearValueCount = static_cast<uint32_t>(clearValues.size());
-        renderPassInfo.pClearValues = clearValues.data();
+        VkClearValue clearColor = { {{0.0f, 0.0f, 0.0f, 1.0f}} };
+        renderPassInfo.clearValueCount = 1;
+        renderPassInfo.pClearValues = &clearColor;
 
         vkCmdBeginRenderPass(commandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
 
@@ -1867,6 +1187,13 @@ private:
         fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 
+        //for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+        //    if (vkCreateSemaphore(device, &semaphoreInfo, nullptr, &imageAvailableSemaphores[i]) != VK_SUCCESS ||
+        //        vkCreateSemaphore(device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]) != VK_SUCCESS ||
+        //        vkCreateFence(device, &fenceInfo, nullptr, &inFlightFences[i]) != VK_SUCCESS) {
+        //        throw std::runtime_error("failed to create synchronization objects for a frame!");
+        //    }
+        //}
         // Acquire용 세마포어와 Fence 생성
         for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
             vkCreateSemaphore(device, &semaphoreInfo, nullptr, &imageAvailableSemaphores[i]);
@@ -1886,8 +1213,9 @@ private:
         float time = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - startTime).count();
 
         UniformBufferObject ubo{};
+        //ubo.model = glm::rotate(glm::mat4(1.0f), time * glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
 		ubo.model = glm::mat4(1.0f);
-        ubo.view = glm::lookAt(glm::vec3(1.0f, 0.5f, 2.5f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        ubo.view = glm::lookAt(glm::vec3(2.0f, 2.0f, 5.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
         ubo.proj = glm::perspective(glm::radians(45.0f), swapChainExtent.width / (float)swapChainExtent.height, 0.1f, 10.0f);
         ubo.proj[1][1] *= -1;
 
@@ -2161,29 +1489,6 @@ private:
         std::cerr << "validation layer: " << pCallbackData->pMessage << std::endl;
 
         return VK_FALSE;
-    }
-
-    VkFormat findSupportedFormat(const std::vector<VkFormat>& candidates, VkImageTiling tiling, VkFormatFeatureFlags features) {
-        for (VkFormat format : candidates) {
-            VkFormatProperties props;
-            vkGetPhysicalDeviceFormatProperties(physicalDevice, format, &props);
-
-            if (tiling == VK_IMAGE_TILING_LINEAR && (props.linearTilingFeatures & features) == features) {
-                return format;
-            }
-            else if (tiling == VK_IMAGE_TILING_OPTIMAL && (props.optimalTilingFeatures & features) == features) {
-                return format;
-            }
-        }
-        throw std::runtime_error("failed to find supported format!");
-    }
-
-    VkFormat findDepthFormat() {
-        return findSupportedFormat(
-            { VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT },
-            VK_IMAGE_TILING_OPTIMAL,
-            VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT
-        );
     }
 };
 
