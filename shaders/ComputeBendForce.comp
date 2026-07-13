@@ -44,8 +44,8 @@ layout(push_constant) uniform PushConstants {
     uint groupCount;
 } pc;
 
-const float bendStiffness = 1.0e-4;
-const float bendDamping   = 1.0e-5;
+const float bendStiffness = 2.0e-4;
+const float bendDamping   = 2.0e-5;
 
 void main() {
     uint localIdx = gl_GlobalInvocationID.x;
@@ -70,7 +70,7 @@ void main() {
     
     vec3 n1 = cross(e, x3 - x1);
     vec3 n2 = cross(x4 - x1, e);
-    
+
     float u1 = length(n1);
     float u2 = length(n2);
 

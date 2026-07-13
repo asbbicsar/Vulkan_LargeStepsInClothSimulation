@@ -35,9 +35,9 @@ layout(push_constant) uniform PushConstants {
 } pc;
 
 const float stretchStiffness = 2.0e6;
-const float stretchDamping   = 2.0e4;
+const float stretchDamping   = 2.0e5;
 const float shearStiffness   = 2.0e5;
-const float shearDamping     = 2.0e3;
+const float shearDamping     = 2.0e4;
 
 void main() {
     uint localIdx = gl_GlobalInvocationID.x;

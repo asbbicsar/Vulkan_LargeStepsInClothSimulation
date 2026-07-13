@@ -29,7 +29,7 @@ layout(push_constant) uniform PushConstants {
     uint groupCount;
 } pc;
 
-const float particleMass = 0.01; // 질량 (필요에 따라 밀도/면적 기반으로 수정)
+const float particleMass = 0.0001; // 질량 (필요에 따라 밀도/면적 기반으로 수정)
 
 void main() {
     uint index = gl_GlobalInvocationID.x;

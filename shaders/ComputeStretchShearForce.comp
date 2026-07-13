@@ -48,15 +48,11 @@ layout(push_constant) uniform PushConstants {
 } pc;
 
 const float stretchStiffness = 2.0e6;
-const float stretchDamping   = 2.0e4;
+const float stretchDamping   = 2.0e5;
 const float shearStiffness   = 2.0e5;
-const float shearDamping     = 2.0e3;
+const float shearDamping     = 2.0e4;
 const vec3  gravity          = vec3(0.0, -9.8, 0.0);
 const float density          = 1.0;
-
-const vec3 windVelocity = vec3(0.0, 0.0, 10.0);
-const float windCoefficient = 2.0; // 15.0 -> 2.0 으로 대폭 감소
-const float airDrag = 1.0;         // 발산을 막아주는 절대 방패 (전방위 저항)
 
 void main() {
     uint localIdx = gl_GlobalInvocationID.x;

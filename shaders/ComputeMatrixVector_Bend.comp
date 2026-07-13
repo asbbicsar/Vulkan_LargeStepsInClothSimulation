@@ -45,8 +45,8 @@ layout(push_constant) uniform PushConstants {
     uint groupCount;
 } pc;
 
-const float bendStiffness = 1.0e-4;
-const float bendDamping   = 1.0e-5;
+const float bendStiffness = 2.0e-4;
+const float bendDamping   = 2.0e-5;
 
 // ==========================================
 // 3. 메인 컴퓨트 로직
@@ -115,7 +115,7 @@ void main() {
     vec3 df_bend_2 = -multiplier * dC_dt * dC_dx2;
     vec3 df_bend_3 = -multiplier * dC_dt * dC_dx3;
     vec3 df_bend_4 = -multiplier * dC_dt * dC_dx4;
-    
+
     //vec3 df_bend_1 = -bendStiffness * dC_dt * dC_dx1;
     //vec3 df_bend_2 = -bendStiffness * dC_dt * dC_dx2;
     //vec3 df_bend_3 = -bendStiffness * dC_dt * dC_dx3;
