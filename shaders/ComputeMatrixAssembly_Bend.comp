@@ -1,0 +1,137 @@
+#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float u;
+    float v;
+    float _padding;
+};
+
+struct BendElement {
+    uint p1;
+    uint p2;
+    uint p3;
+    uint p4;
+    float restAngle;
+    float _padding[3];
+};
+
+struct BCRSBlock {
+    float m[9];
+    float padding[3];
+};
+
+layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
+layout(std430, binding = 12) readonly buffer BendElements { BendElement bendElements[]; };
+
+layout(std430, binding = 14) readonly buffer RowPtr { uint row_ptr[]; };
+layout(std430, binding = 15) readonly buffer ColIdx { uint col_idx[]; };
+layout(std430, binding = 16) buffer BCRSVal { BCRSBlock A_val[]; };
+
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time; 
+    uint totalElements;
+    uint targetIndex;
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+const float bendStiffness = 2.0e-4;
+const float bendDamping   = 2.0e-5;
+
+// BCRS 구조에서 특정 (row, col)의 1차원 인덱스 k를 찾는 함수
+uint findBCRSIndex(uint row, uint col) {
+    uint start = row_ptr[row];
+    uint end = row_ptr[row + 1];
+    for (uint k = start; k < end; ++k) {
+        if (col_idx[k] == col) return k;
+    }
+    return 0xFFFFFFFF; // 발생해서는 안 될 에러
+}
+
+// 3x3 블록 행렬을 BCRS 배열에 안전하게 누적하는 함수
+void addBlock(uint row, uint col, mat3 block) {
+    uint k = findBCRSIndex(row, col);
+    if (k != 0xFFFFFFFF) {
+        A_val[k].m[0] += block[0][0];
+        A_val[k].m[1] += block[0][1];
+        A_val[k].m[2] += block[0][2];
+        
+        A_val[k].m[3] += block[1][0];
+        A_val[k].m[4] += block[1][1];
+        A_val[k].m[5] += block[1][2];
+        
+        A_val[k].m[6] += block[2][0];
+        A_val[k].m[7] += block[2][1];
+        A_val[k].m[8] += block[2][2];
+    }
+}
+
+void main() {
+    uint localIdx = gl_GlobalInvocationID.x;
+    if (localIdx >= pc.groupCount) return;
+
+    uint elementIdx = pc.groupOffset + localIdx;
+    BendElement bend = bendElements[elementIdx];
+
+    // 위치(x) 가져오기
+    vec3 x1 = nodesIn[bend.p1].pos.xyz;
+    vec3 x2 = nodesIn[bend.p2].pos.xyz;
+    vec3 x3 = nodesIn[bend.p3].pos.xyz;
+    vec3 x4 = nodesIn[bend.p4].pos.xyz;
+
+    vec3 e = x2 - x1;
+    float e_len = length(e);
+    if (e_len < 1e-6) return; // 꼬이거나 면적이 0인 삼각형 보호
+    
+    // ==========================================
+    // [STEP 1] 1차 미분(Gradient) 계산
+    // ==========================================
+    vec3 n1 = cross(e, x3 - x1);
+    vec3 n2 = cross(x4 - x1, e);
+
+    float u1 = length(n1);
+    float u2 = length(n2);
+
+    if (u1 < 1e-6 || u2 < 1e-6) return;
+
+    n1 /= u1;
+    n2 /= u2;
+
+    vec3 dC_dx3 = -(e_len / u1) * n1;
+    vec3 dC_dx4 = -(e_len / u2) * n2;
+
+    float dot_e_x23 = dot(e, x2 - x3);
+    float dot_e_x24 = dot(e, x2 - x4);
+    float dot_e_x31 = dot(e, x3 - x1);
+    float dot_e_x41 = dot(e, x4 - x1);
+
+    float inv_e2 = 1.0 / (e_len * e_len);
+    vec3 dC_dx1 = -inv_e2 * (dot_e_x23 * dC_dx3 + dot_e_x24 * dC_dx4);
+    vec3 dC_dx2 = -inv_e2 * (dot_e_x31 * dC_dx3 + dot_e_x41 * dC_dx4);
+
+    // ==========================================
+    // [STEP 2] Outer Product를 이용해 3x3 부분 행렬(Hessian Block) 구성
+    // ==========================================
+    float multiplier = (bendStiffness * pc.dt * pc.dt) + (bendDamping * pc.dt);
+
+    vec3 grad[4] = {dC_dx1, dC_dx2, dC_dx3, dC_dx4};
+    uint indices[4] = {bend.p1, bend.p2, bend.p3, bend.p4};
+
+    // 4개의 노드가 서로에게 미치는 영향(4x4 블록 행렬 내의 16개 3x3 행렬) 계산 및 누적
+    for(int i = 0; i < 4; i++) {
+        if (nodesIn[indices[i]].isFixed > 0.5) continue; // 고정점 처리
+
+        for(int j = 0; j < 4; j++) {
+            // 외적(Outer Product) 수행: grad[i] * transpose(grad[j])
+            mat3 H_ij = -multiplier * outerProduct(grad[i], grad[j]);
+            addBlock(indices[i], indices[j], H_ij);
+        }
+    }
+}

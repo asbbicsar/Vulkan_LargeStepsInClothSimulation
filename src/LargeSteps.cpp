@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <vector>
 #include <map>
 #include <cstring>
@@ -120,6 +121,14 @@ struct DihedralBendElement {
     float restAngle; // 초기 구부러짐 각도 (보통 평면이면 0)
 	float _padding[3]; // 16바이트 정렬을 위해 패딩
 };
+struct BCRSMetadata {
+    std::vector<uint32_t> row_ptr;
+    std::vector<uint32_t> col_idx;
+};
+struct BCRSBlock {
+    float m[9];
+    float padding[3];
+};
 struct ColorGroup {
     uint32_t offset;
     uint32_t count;
@@ -129,6 +138,55 @@ struct ColoredElements {
     std::vector<T> reorderedElements;
     std::vector<ColorGroup> groups;
 };
+
+ColoredElements<TriangleElement> triColoring;
+ColoredElements<DihedralBendElement> bendColoring;
+BCRSMetadata bcrs;
+
+
+BCRSMetadata generateBCRS(uint32_t numNodes,
+    const std::vector<uint32_t>& indices,
+    const std::vector<DihedralBendElement>& bends) {
+    // 1. 인접 리스트 생성 (각 노드별 연결된 노드 집합)
+    std::vector<std::set<uint32_t>> adj(numNodes);
+
+    // 모든 노드는 자기 자신과 연결됨 (대각 성분 A_ii)
+    for (uint32_t i = 0; i < numNodes; ++i) adj[i].insert(i);
+
+    // 삼각형 기반 연결 (p1-p2, p2-p3, p3-p1)
+    for (size_t i = 0; i < indices.size(); i += 3) {
+        uint32_t p[3] = { indices[i], indices[i + 1], indices[i + 2] };
+        for (int a = 0; a < 3; ++a) {
+            for (int b = a + 1; b < 3; ++b) {
+                adj[p[a]].insert(p[b]);
+                adj[p[b]].insert(p[a]);
+            }
+        }
+    }
+
+    // Bend 요소 기반 연결 (p1-p2, p1-p3, p1-p4, p2-p3, p2-p4, p3-p4)
+    for (const auto& b : bends) {
+        uint32_t p[4] = { b.p1, b.p2, b.p3, b.p4 };
+        for (int a = 0; a < 4; ++a) {
+            for (int b = a + 1; b < 4; ++b) {
+                adj[p[a]].insert(p[b]);
+                adj[p[b]].insert(p[a]);
+            }
+        }
+    }
+
+    // 2. BCRS 구조 변환
+    BCRSMetadata bcrs;
+    bcrs.row_ptr.push_back(0);
+    for (uint32_t i = 0; i < numNodes; ++i) {
+        for (uint32_t neighbor : adj[i]) {
+            bcrs.col_idx.push_back(neighbor);
+        }
+        bcrs.row_ptr.push_back(static_cast<uint32_t>(bcrs.col_idx.size()));
+    }
+
+    return bcrs;
+}
 
 ColoredElements<TriangleElement> colorTriangleElements(
     const std::vector<TriangleElement>& elements, 
@@ -303,6 +361,7 @@ void generateElementsAndColors(
     // 3. 32비트 / 64비트 컬러링 수행 (이전 답변의 함수 사용)
     outTriColoring = colorTriangleElements(triElements, nodes.size());
     outBendColoring = colorBendElements(bendElements, nodes.size());
+	bcrs =generateBCRS(nodes.size(), indices, bendElements); // BCRS 생성
 }
 
 
@@ -339,27 +398,20 @@ static std::vector<ClothNode> generateClothNodes(uint32_t width, uint32_t height
             ClothNode node{};
 
             float posX = x * spacing - (width * spacing) / 2.0f;
-            //float posY = (y * spacing - (height * spacing) / 2.0f); 
-            //float posZ = 0.0f;
-            float posY = 0.6f; // 공중(위쪽)에 띄움
+            float posY = 0.6f;
             float posZ = (y * spacing - (height * spacing) / 2.0f);
             node.pos = glm::vec4(posX, posY, posZ, 0.0f);
 
             node.vel = glm::vec4(0.0f);
 
             node.color = glm::vec4(0.0f, x / (float)width, y / (float)height, 0.0f);
-			//node.color = glm::vec4(0.0f, 0.0f, 0.5f, 0.0f);
 
             node.normal = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
 
             node.isFixed = (y == height - 1) && (x == 0 || x == width - 1) ? 1.0f : 0.0f;
-            //node.isFixed = (y == 0) && (x == 0 || x == width - 1) ? 1.0f : 0.0f;
-            //node.isFixed = (y == 0) && (x == 0) ? 0.0f : 1.0f;
 
             node.u = static_cast<float>(x) / static_cast<float>(width > 1 ? width - 1 : 1);
             node.v = static_cast<float>(y) / static_cast<float>(height > 1 ? height - 1 : 1);
-            //node.u = x * spacing;
-			//node.v = y * spacing;
 
             nodes.push_back(node);
         }
@@ -390,8 +442,7 @@ static std::vector<uint32_t> generateClothIndices(uint32_t width, uint32_t heigh
 
 const std::vector<ClothNode> nodes = generateClothNodes(50, 50, 0.02f);
 const std::vector<uint32_t> indices = generateClothIndices(50, 50);
-ColoredElements<TriangleElement> triColoring;
-ColoredElements<DihedralBendElement> bendColoring;
+
 
 class HelloTriangleApplication {
 public:
@@ -438,9 +489,12 @@ private:
     VkPipeline computeVectorB_NodesPipeline;
     VkPipeline computeInitCGPipeline;
     //VkPipeline computeMatrixVectorMultiplyPipeline;
-    VkPipeline computeMatrixVector_StretchShearPipeline;
-    VkPipeline computeMatrixVector_BendPipeline;
-    VkPipeline computeMatrixVector_NodesPipeline;
+    //VkPipeline computeMatrixVector_StretchShearPipeline;
+    //VkPipeline computeMatrixVector_BendPipeline;
+    //VkPipeline computeMatrixVector_NodesPipeline;
+    VkPipeline computeMatrixAssembly_StretchShearPipeline; // 매 프레임 초반 BCRS 행렬 Value를 조립하는 파이프라인
+    VkPipeline computeMatrixAssembly_BendPipeline;
+    VkPipeline computeMatrixVectorBCRSPipeline; // CG 루프 내에서 q = Ac를 단번에 수행하는 파이프라인
     VkPipeline computeDotProductRRPipeline;
     VkPipeline computeDotProductCQPipeline;
     VkPipeline computeFinalReductPipeline;
@@ -482,6 +536,12 @@ private:
     VkDeviceMemory bendElementBufferMemory;
     VkBuffer dfv_dfcBuffer;
     VkDeviceMemory dfv_dfcBufferMemory;
+    VkBuffer bcrsRowPtrBuffer;
+    VkDeviceMemory bcrsRowPtrBufferMemory;
+    VkBuffer bcrsColIdxBuffer;
+    VkDeviceMemory bcrsColIdxBufferMemory;
+    VkBuffer bcrsValBuffer;
+    VkDeviceMemory bcrsValBufferMemory;
 
     std::vector<VkBuffer> uniformBuffers;
     std::vector<VkDeviceMemory> uniformBuffersMemory;
@@ -544,9 +604,43 @@ private:
     }
 
     void mainLoop() {
+        const double targetFrameTime = 1.0 / 50.0;
+        double previousTime = glfwGetTime();
+        int frameCount = 0;
+
         while (!glfwWindowShouldClose(window)) {
+            auto frameStart = std::chrono::high_resolution_clock::now();
+
             glfwPollEvents();
+
+            double currentTime = glfwGetTime();
+            frameCount++;
+
+            // 1초마다 FPS 갱신
+            if (currentTime - previousTime >= 1.0) {
+                // 창 제목 문자열 생성
+                std::string title = "FPS: " + std::to_string(frameCount);
+
+                // GLFW 창 제목 업데이트
+                glfwSetWindowTitle(window, title.c_str());
+
+                // 변수 초기화
+                frameCount = 0;
+                previousTime = currentTime;
+            }
+
+
             drawFrame();
+
+            // 프레임 종료 시간 기록 및 경과 시간 계산
+            auto frameEnd = std::chrono::high_resolution_clock::now();
+            std::chrono::duration<double> elapsedTime = frameEnd - frameStart;
+            
+            // 목표 시간보다 빨리 끝났다면, 남은 시간만큼 대기 (Sleep)
+            if (elapsedTime.count() < targetFrameTime) {
+                std::chrono::duration<double> sleepTime(targetFrameTime - elapsedTime.count());
+                std::this_thread::sleep_for(sleepTime);
+            }
         }
 
         vkDeviceWaitIdle(device);
@@ -581,9 +675,12 @@ private:
         vkDestroyPipeline(device, computeVectorB_NodesPipeline, nullptr);
         vkDestroyPipeline(device, computeInitCGPipeline, nullptr);
         //vkDestroyPipeline(device, computeMatrixVectorMultiplyPipeline, nullptr);
-        vkDestroyPipeline(device, computeMatrixVector_StretchShearPipeline, nullptr);
-        vkDestroyPipeline(device, computeMatrixVector_BendPipeline, nullptr);
-        vkDestroyPipeline(device, computeMatrixVector_NodesPipeline, nullptr);
+        //vkDestroyPipeline(device, computeMatrixVector_StretchShearPipeline, nullptr);
+        //vkDestroyPipeline(device, computeMatrixVector_BendPipeline, nullptr);
+        //vkDestroyPipeline(device, computeMatrixVector_NodesPipeline, nullptr);
+        vkDestroyPipeline(device, computeMatrixAssembly_StretchShearPipeline, nullptr);
+        vkDestroyPipeline(device, computeMatrixAssembly_BendPipeline, nullptr);
+        vkDestroyPipeline(device, computeMatrixVectorBCRSPipeline, nullptr);
         vkDestroyPipeline(device, computeDotProductRRPipeline, nullptr);
         vkDestroyPipeline(device, computeDotProductCQPipeline, nullptr);
         vkDestroyPipeline(device, computeFinalReductPipeline, nullptr);
@@ -624,6 +721,12 @@ private:
         vkFreeMemory(device, bendElementBufferMemory, nullptr);
         vkDestroyBuffer(device, dfv_dfcBuffer, nullptr);
         vkFreeMemory(device, dfv_dfcBufferMemory, nullptr);
+        vkDestroyBuffer(device, bcrsRowPtrBuffer, nullptr);
+        vkFreeMemory(device, bcrsRowPtrBufferMemory, nullptr);
+        vkDestroyBuffer(device, bcrsColIdxBuffer, nullptr);
+        vkFreeMemory(device, bcrsColIdxBufferMemory, nullptr);
+        vkDestroyBuffer(device, bcrsValBuffer, nullptr);
+        vkFreeMemory(device, bcrsValBufferMemory, nullptr);
 
         vkDestroyBuffer(device, indexBuffer, nullptr);
         vkFreeMemory(device, indexBufferMemory, nullptr);
@@ -1005,9 +1108,12 @@ private:
         createPipeline("shaders/ComputeVectorB_Bend.comp.spv", computeVectorB_BendPipeline);
         createPipeline("shaders/ComputeVectorB_Nodes.comp.spv", computeVectorB_NodesPipeline);
         createPipeline("shaders/ComputeInitCG.comp.spv", computeInitCGPipeline);
-        createPipeline("shaders/ComputeMatrixVector_StretchShear.comp.spv", computeMatrixVector_StretchShearPipeline);
-        createPipeline("shaders/ComputeMatrixVector_Bend.comp.spv", computeMatrixVector_BendPipeline);
-        createPipeline("shaders/ComputeMatrixVector_Nodes.comp.spv", computeMatrixVector_NodesPipeline);
+        //createPipeline("shaders/ComputeMatrixVector_StretchShear.comp.spv", computeMatrixVector_StretchShearPipeline);
+        //createPipeline("shaders/ComputeMatrixVector_Bend.comp.spv", computeMatrixVector_BendPipeline);
+        //createPipeline("shaders/ComputeMatrixVector_Nodes.comp.spv", computeMatrixVector_NodesPipeline);
+        createPipeline("shaders/ComputeMatrixAssembly_StretchShear.comp.spv", computeMatrixAssembly_StretchShearPipeline);
+        createPipeline("shaders/ComputeMatrixAssembly_Bend.comp.spv", computeMatrixAssembly_BendPipeline);
+        createPipeline("shaders/ComputeMatrixVector_BCRS.comp.spv", computeMatrixVectorBCRSPipeline);
         createPipeline("shaders/ComputeDotProduct_RR.comp.spv", computeDotProductRRPipeline);
         createPipeline("shaders/ComputeDotProduct_CQ.comp.spv", computeDotProductCQPipeline);
         createPipeline("shaders/ComputeFinalReduct.comp.spv", computeFinalReductPipeline);
@@ -1253,6 +1359,7 @@ private:
 
         VkDeviceSize bufferSize = sizeof(ClothNode) * clothNodes.size();
 
+        // 1. 파티클(Nodes) 초기 데이터 업로드
         VkBuffer stagingBuffer;
         VkDeviceMemory stagingBufferMemory;
         createBuffer(
@@ -1284,6 +1391,7 @@ private:
         vkDestroyBuffer(device, stagingBuffer, nullptr);
         vkFreeMemory(device, stagingBufferMemory, nullptr);
 
+        // 2. CG 연산용 중간 버퍼들 (GPU 전용)
         uint32_t particleCount = static_cast<uint32_t>(nodes.size());
         VkDeviceSize vectorBufferSize = sizeof(glm::vec4) * particleCount;
 
@@ -1299,14 +1407,11 @@ private:
         createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, residualBuffer, residualBufferMemory);
         createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, searchDirBuffer, searchDirBufferMemory);
         createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, vectorQBuffer, vectorQBufferMemory);
-
         createBuffer(partialSumsBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, partialSumsBuffer, partialSumsBufferMemory);
-
         createBuffer(scalarBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, CGResultBuffer, CGResultBufferMemory);
-        
 		createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, dfv_dfcBuffer, dfv_dfcBufferMemory);
 
-
+        // 3. Triangle Element 업로드
         VkDeviceSize triBufferSize = sizeof(TriangleElement) * triColoring.reorderedElements.size();
         VkBuffer triStagingBuffer;
         VkDeviceMemory triStagingBufferMemory;
@@ -1323,8 +1428,7 @@ private:
         vkDestroyBuffer(device, triStagingBuffer, nullptr);
         vkFreeMemory(device, triStagingBufferMemory, nullptr);
 
-
-
+        // 4. Bend Element 업로드
         VkDeviceSize bendBufferSize = sizeof(DihedralBendElement) * bendColoring.reorderedElements.size();
         VkBuffer bendStagingBuffer;
         VkDeviceMemory bendStagingBufferMemory;
@@ -1335,12 +1439,51 @@ private:
         memcpy(bendData, bendColoring.reorderedElements.data(), (size_t)bendBufferSize);
         vkUnmapMemory(device, bendStagingBufferMemory);
 
-        // GPU 전용(DEVICE_LOCAL)으로 최종 버퍼 생성
         createBuffer(bendBufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, bendElementBuffer, bendElementBufferMemory);
         copyBuffer(bendStagingBuffer, bendElementBuffer, bendBufferSize);
 
         vkDestroyBuffer(device, bendStagingBuffer, nullptr);
         vkFreeMemory(device, bendStagingBufferMemory, nullptr);
+
+        // 5. BCRS 메타데이터 및 값 버퍼 업로드/생성
+        // 5-1. BCRS Row Pointer Buffer (Staging -> Device Local)
+        VkDeviceSize rowPtrBufferSize = sizeof(uint32_t) * bcrs.row_ptr.size();
+        VkBuffer rowPtrStagingBuffer;
+        VkDeviceMemory rowPtrStagingBufferMemory;
+        createBuffer(rowPtrBufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, rowPtrStagingBuffer, rowPtrStagingBufferMemory);
+
+        void* rowPtrData;
+        vkMapMemory(device, rowPtrStagingBufferMemory, 0, rowPtrBufferSize, 0, &rowPtrData);
+        memcpy(rowPtrData, bcrs.row_ptr.data(), (size_t)rowPtrBufferSize);
+        vkUnmapMemory(device, rowPtrStagingBufferMemory);
+
+        createBuffer(rowPtrBufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, bcrsRowPtrBuffer, bcrsRowPtrBufferMemory);
+        copyBuffer(rowPtrStagingBuffer, bcrsRowPtrBuffer, rowPtrBufferSize);
+
+        vkDestroyBuffer(device, rowPtrStagingBuffer, nullptr);
+        vkFreeMemory(device, rowPtrStagingBufferMemory, nullptr);
+
+        // 5-2. BCRS Column Index Buffer (Staging -> Device Local)
+        VkDeviceSize colIdxBufferSize = sizeof(uint32_t) * bcrs.col_idx.size();
+        VkBuffer colIdxStagingBuffer;
+        VkDeviceMemory colIdxStagingBufferMemory;
+        createBuffer(colIdxBufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, colIdxStagingBuffer, colIdxStagingBufferMemory);
+
+        void* colIdxData;
+        vkMapMemory(device, colIdxStagingBufferMemory, 0, colIdxBufferSize, 0, &colIdxData);
+        memcpy(colIdxData, bcrs.col_idx.data(), (size_t)colIdxBufferSize);
+        vkUnmapMemory(device, colIdxStagingBufferMemory);
+
+        createBuffer(colIdxBufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, bcrsColIdxBuffer, bcrsColIdxBufferMemory);
+        copyBuffer(colIdxStagingBuffer, bcrsColIdxBuffer, colIdxBufferSize);
+
+        vkDestroyBuffer(device, colIdxStagingBuffer, nullptr);
+        vkFreeMemory(device, colIdxStagingBufferMemory, nullptr);
+
+        // 5-3. BCRS Value Buffer (GPU Only)
+        // Compute Shader에서 매 프레임 값을 Assembly 하므로 Staging 불필요
+        VkDeviceSize valBufferSize = sizeof(BCRSBlock) * bcrs.col_idx.size();
+        createBuffer(valBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, bcrsValBuffer, bcrsValBufferMemory);
     }
 
     void createIndexBuffer() {
@@ -1383,7 +1526,7 @@ private:
         poolSizes[0].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT);
 
         poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        poolSizes[1].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) * 16;
+        poolSizes[1].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) * 20;
 
         VkDescriptorPoolCreateInfo poolInfo{};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1433,8 +1576,9 @@ private:
         // 5: Residual, 6: SearchDir, 7: VectorQ, 8: PartialSums, 9: FinalDelta
         // 10: IndexBuffer (Topology)
 		// 11: TriangleElementBuffer, 12: DihedralBendElementBuffer, 13: DFVBuffer
-        std::array<VkDescriptorSetLayoutBinding, 14> layoutBindings{};
-        for (int i = 0; i < 14; i++) {
+		// 14: BCRS Row Pointer, 15: BCRS Column Index, 16: BCRS Value Buffer
+        std::array<VkDescriptorSetLayoutBinding, 17> layoutBindings{};
+        for (int i = 0; i < 17; i++) {
             layoutBindings[i].binding = i;
             layoutBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             layoutBindings[i].descriptorCount = 1;
@@ -1490,9 +1634,12 @@ private:
 			VkDescriptorBufferInfo triangleElementInfo{ triangleElementBuffer, 0, VK_WHOLE_SIZE };
             VkDescriptorBufferInfo bendElementInfo{ bendElementBuffer,0,VK_WHOLE_SIZE };
 			VkDescriptorBufferInfo dfvInfo{ dfv_dfcBuffer, 0, VK_WHOLE_SIZE };
+			VkDescriptorBufferInfo bcrsRowPtrInfo{ bcrsRowPtrBuffer, 0, VK_WHOLE_SIZE };
+			VkDescriptorBufferInfo bcrsColIdxInfo{ bcrsColIdxBuffer, 0, VK_WHOLE_SIZE };
+			VkDescriptorBufferInfo bcrsValInfo{ bcrsValBuffer, 0, VK_WHOLE_SIZE };
 
             // --- 3. WriteDescriptorSet ---
-            std::array<VkWriteDescriptorSet, 14> descriptorWrites{};
+            std::array<VkWriteDescriptorSet, 17> descriptorWrites{};
 
             auto addWrite = [&](uint32_t binding, VkDescriptorBufferInfo* bufferInfo) {
                 descriptorWrites[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1518,6 +1665,9 @@ private:
 			addWrite(11, &triangleElementInfo);
 			addWrite(12, &bendElementInfo);
             addWrite(13, &dfvInfo);
+            addWrite(14, &bcrsRowPtrInfo);
+            addWrite(15, &bcrsColIdxInfo);
+            addWrite(16, &bcrsValInfo);
             vkUpdateDescriptorSets(device, static_cast<uint32_t>(descriptorWrites.size()), descriptorWrites.data(), 0, nullptr);
         }
     }
@@ -1644,7 +1794,7 @@ private:
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computePipelineLayout,
             0, 1, &computeDescriptorSets[currentFrame], 0, nullptr);
 		MeshPushConstants pc{};
-		pc.dt = 0.02f;
+        pc.dt = 0.02f;
 		static float time = 0.0f;
 		time += pc.dt;
 		pc.u_Time = time;
@@ -1695,7 +1845,16 @@ private:
         addComputeBarrier();
 
         // ==========================================
-        // 3. CG 초기화 (Init CG)
+		// 3. BCRS 행렬 어셈블리 (Assemble BCRS Matrix)
+        // ==========================================
+        vkCmdFillBuffer(commandBuffer, bcrsValBuffer, 0, VK_WHOLE_SIZE, 0);
+        addTransferToComputeBarrier(bcrsValBuffer);
+
+        dispatchColorGroups(triColoring.groups, computeMatrixAssembly_StretchShearPipeline);
+        dispatchColorGroups(bendColoring.groups, computeMatrixAssembly_BendPipeline);
+
+        // ==========================================
+        // 4. CG 초기화 (Init CG)
         // ==========================================
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeInitCGPipeline);
         vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
@@ -1714,25 +1873,32 @@ private:
         addComputeBarrier();
 
         // ==========================================
-        // 4. CG Solver 루프
+        // 5. CG Solver 루프
         // ==========================================
         int cgIterations = 50;
         for (int i = 0; i < cgIterations; i++) {
-            // 4.1. q = A * c
-            vkCmdFillBuffer(commandBuffer, dfv_dfcBuffer, 0, VK_WHOLE_SIZE, 0); // df_c 용도로 재사용
-            addTransferToComputeBarrier(dfv_dfcBuffer);
-            
-            // 파티클 연산을 위해 복구
+            // 5.1. q = A * c
+            //vkCmdFillBuffer(commandBuffer, dfv_dfcBuffer, 0, VK_WHOLE_SIZE, 0); // df_c 용도로 재사용
+            //addTransferToComputeBarrier(dfv_dfcBuffer);
+            //
+            //// 파티클 연산을 위해 복구
+            //pc.totalElements = particleCount;
+            //vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
+            //dispatchColorGroups(triColoring.groups, computeMatrixVector_StretchShearPipeline);
+            //dispatchColorGroups(bendColoring.groups, computeMatrixVector_BendPipeline);
+            //
+            //vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeMatrixVector_NodesPipeline);
+            //vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+            //addComputeBarrier();
             pc.totalElements = particleCount;
             vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            dispatchColorGroups(triColoring.groups, computeMatrixVector_StretchShearPipeline);
-            dispatchColorGroups(bendColoring.groups, computeMatrixVector_BendPipeline);
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeMatrixVectorBCRSPipeline);
 
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeMatrixVector_NodesPipeline);
+            // 파티클 개수만큼 단일 Dispatch
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
 
-            // 4.2. c_dot_q 계산 -> cg.c_dot_q 에 저장
+            // 5.2. c_dot_q 계산 -> cg.c_dot_q 에 저장
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductCQPipeline);
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
@@ -1744,19 +1910,19 @@ private:
             vkCmdDispatch(commandBuffer, 1, 1, 1);
             addComputeBarrier();
 
-            // 4.3. Alpha 계산 (단일 쓰레드: cg.alpha = r_dot_r_old / c_dot_q)
+            // 5.3. Alpha 계산 (단일 쓰레드: cg.alpha = r_dot_r_old / c_dot_q)
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeAlphaPipeline);
             vkCmdDispatch(commandBuffer, 1, 1, 1);
             addComputeBarrier();
 
-            // 4.4. dv 와 r 업데이트
+            // 5.4. dv 와 r 업데이트
             pc.totalElements = particleCount;
             vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, updateXandRPipeline);
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
 
-            // 4.5. r_dot_r_new 계산
+            // 5.5. r_dot_r_new 계산
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
@@ -1768,12 +1934,12 @@ private:
             vkCmdDispatch(commandBuffer, 1, 1, 1);
             addComputeBarrier();
 
-            // 4.6. Beta 계산 (단일 쓰레드: cg.beta = r_dot_r_new / r_dot_r_old; r_dot_r_old = r_dot_r_new)
+            // 5.6. Beta 계산 (단일 쓰레드: cg.beta = r_dot_r_new / r_dot_r_old; r_dot_r_old = r_dot_r_new)
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeBetaPipeline);
             vkCmdDispatch(commandBuffer, 1, 1, 1);
             addComputeBarrier();
 
-            // 4.7. Update c
+            // 5.7. Update c
             pc.totalElements = particleCount;
             vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, updateCPipeline);
@@ -1782,7 +1948,7 @@ private:
         }
 
         // ==========================================
-        // 5. Integration (최종 위치 업데이트)
+        // 6. Integration (최종 위치 업데이트)
         // ==========================================
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, integratePipeline);
         vkCmdDispatch(commandBuffer, groupCountX, 1, 1);

@@ -1,0 +1,70 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float u;
+    float v;
+    float _padding;
+};
+
+struct BCRSBlock {
+    float m[9];
+    float padding[3];
+};
+
+layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
+layout(std430, binding = 6) readonly buffer SearchDir { vec4 c[]; };
+layout(std430, binding = 7) writeonly buffer VectorQ { vec4 q[]; };
+
+// BCRS 전용 버퍼 바인딩
+layout(std430, binding = 14) readonly buffer RowPtr { uint row_ptr[]; };
+layout(std430, binding = 15) readonly buffer ColIdx { uint col_idx[]; };
+layout(std430, binding = 16) readonly buffer BCRSVal { BCRSBlock A_val[]; };
+
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time; 
+    uint totalElements;
+    uint targetIndex;
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+const float particleMass = 0.0001; 
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.totalElements) return;
+
+    if (nodesIn[i].isFixed > 0.5) {
+        q[i] = vec4(0.0);
+        return;
+    }
+
+    vec3 sum = vec3(0.0);
+    uint start = row_ptr[i];
+    uint end = row_ptr[i + 1];
+
+    // BCRS 희소 행렬-벡터 곱셈 (A * c)
+    for (uint k = start; k < end; ++k) {
+        uint j = col_idx[k];
+        
+        mat3 A_ij = mat3(
+            A_val[k].m[0], A_val[k].m[1], A_val[k].m[2],
+            A_val[k].m[3], A_val[k].m[4], A_val[k].m[5],
+            A_val[k].m[6], A_val[k].m[7], A_val[k].m[8]
+        );
+        
+        sum += A_ij * c[j].xyz;
+    }
+
+    // 최종 q 계산: M * c - A * c
+    vec3 mass_term = particleMass * c[i].xyz;
+    q[i] = vec4(mass_term - sum, 0.0);
+}

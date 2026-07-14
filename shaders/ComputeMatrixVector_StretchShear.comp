@@ -39,9 +39,6 @@ const float stretchDamping   = 2.0e5;
 const float shearStiffness   = 2.0e5;
 const float shearDamping     = 2.0e4;
 
-const float windCoefficient = 2.0; // Force 셰이더와 반드시 동일해야 함
-const float airDrag = 1.0;         // Force 셰이더와 반드시 동일해야 함
-
 void main() {
     uint localIdx = gl_GlobalInvocationID.x;
     if (localIdx >= pc.groupCount) return;
