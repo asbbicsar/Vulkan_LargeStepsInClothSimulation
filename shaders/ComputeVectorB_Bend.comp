@@ -25,21 +25,22 @@ struct BendElement {
     float _padding[3];
 };
 
+struct ConstraintData {
+    int ndof;
+    int _padding[3];
+    vec4 p;
+    vec4 q;
+    vec4 z;
+    vec4 y;
+};
+
 // ==========================================
 // 2. 버퍼 및 유니폼 바인딩
 // ==========================================
-layout(std430, binding = 0) readonly buffer InputNodes { 
-    ClothNode nodesIn[]; 
-};
-
-layout(std430, binding = 12) readonly buffer BendElements { 
-    BendElement bendElements[]; 
-};
-
-// Stretch/Shear 셰이더에서 쓰던 동일한 버퍼 (누적을 위해 readonly/writeonly 대신 buffer 사용)
-layout(std430, binding = 13) buffer DFVBuffer { 
-    vec4 df_v[]; 
-};
+layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
+layout(std430, binding = 12) readonly buffer BendElements { BendElement bendElements[]; };
+layout(std430, binding = 13) buffer DFVBuffer { vec4 df_v[]; };
+layout(std430, binding = 17) readonly buffer ConstraintBuffer { ConstraintData constraints[]; };
 
 layout(push_constant) uniform PushConstants {
     float dt;
@@ -65,10 +66,20 @@ void main() {
     BendElement bend = bendElements[elementIdx];
 
     // 위치(x) 및 속도(v) 가져오기
-    vec3 x1 = nodesIn[bend.p1].pos.xyz; vec3 v1 = nodesIn[bend.p1].vel.xyz;
-    vec3 x2 = nodesIn[bend.p2].pos.xyz; vec3 v2 = nodesIn[bend.p2].vel.xyz;
-    vec3 x3 = nodesIn[bend.p3].pos.xyz; vec3 v3 = nodesIn[bend.p3].vel.xyz;
-    vec3 x4 = nodesIn[bend.p4].pos.xyz; vec3 v4 = nodesIn[bend.p4].vel.xyz;
+    vec3 x1 = nodesIn[bend.p1].pos.xyz; 
+    vec3 x2 = nodesIn[bend.p2].pos.xyz; 
+    vec3 x3 = nodesIn[bend.p3].pos.xyz; 
+    vec3 x4 = nodesIn[bend.p4].pos.xyz; 
+
+    vec3 y1 = constraints[bend.p1].y.xyz;
+    vec3 y2 = constraints[bend.p2].y.xyz;
+    vec3 y3 = constraints[bend.p3].y.xyz;
+    vec3 y4 = constraints[bend.p4].y.xyz;
+
+    vec3 v1 = nodesIn[bend.p1].vel.xyz + (y1 / pc.dt);
+    vec3 v2 = nodesIn[bend.p2].vel.xyz + (y2 / pc.dt);
+    vec3 v3 = nodesIn[bend.p3].vel.xyz + (y3 / pc.dt);
+    vec3 v4 = nodesIn[bend.p4].vel.xyz + (y4 / pc.dt);
 
     vec3 e = x2 - x1;
     float e_len = length(e);

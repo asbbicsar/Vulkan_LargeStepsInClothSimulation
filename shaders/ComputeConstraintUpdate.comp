@@ -1,0 +1,112 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float u;
+    float v;
+    float _padding;
+};
+
+// C++ 구조체 메모리 레이아웃과 일치 (std430 기준)
+struct ConstraintData {
+    int ndof;        // 자유도 (3=자유, 2=표면 미끄러짐, 1=선 미끄러짐, 0=완전 고정)
+    int _padding[3]; // 16바이트 정렬을 위한 패딩
+    vec4 p;          // 제약 방향 1 (주로 표면의 법선 벡터)
+    vec4 q;          // 제약 방향 2 (접선 벡터 등)
+    vec4 z;          // 강제할 속도 변화량
+    vec4 y;          // 위치 보정 벡터
+};
+
+// 버퍼 바인딩
+layout(binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
+layout(binding = 1) writeonly buffer OutputNodes { ClothNode nodesOut[]; };
+layout(binding = 4) readonly buffer DeltaV { vec4 dvBuffer[]; };
+layout(binding = 17) buffer ConstraintBuffer { ConstraintData constraints[]; };
+layout(binding = 20) readonly buffer ConstraintForce { vec4 constraintForce[]; };
+
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time;
+    uint totalElements;
+    uint targetIndex;
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+const float particleMass = 0.0001;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= pc.totalElements) return;
+    
+    if (nodesIn[index].isFixed > 0.5) return;
+    
+    int ndof = constraints[index].ndof;
+    
+    // 입자가 이미 완전히 자유로운 상태(ndof == 3)라면 업데이트할 필요 없음
+    if (ndof == 3) return;
+
+    vec3 e = constraintForce[index].xyz; // 시스템이 입자에 가한 제약력[cite: 3]
+    vec3 p = constraints[index].p.xyz;   // 충돌한 고체 표면의 바깥쪽 법선(Normal) 벡터
+
+    // 1. 제약 해제 (Constraint Termination) 검사
+    //float normalForceMag = max(0.0, dot(e, p));
+    float normalForceMag = dot(e, p);
+    float epsilon = -1.0e-2;
+
+
+    if (normalForceMag < epsilon) {
+        // 인력이 작용하므로 제약 조건을 완전히 해제하여 자유롭게 날아가도록 만듭니다[cite: 3].
+        constraints[index].ndof = 3;
+        constraints[index].p = vec4(0.0);
+        constraints[index].q = vec4(0.0);
+        constraints[index].z = vec4(0.0);
+        return;
+    }
+
+    // 2. 마찰 상태 전환 (Static to Kinetic Friction) 검사
+    // 입자가 표면에 완전히 고정(정지 마찰, ndof == 0)되어 있는 경우에만 검사합니다[cite: 3].
+    if (constraints[index].ndof == 0) {
+        float mu_s = 0.7; // 정지 마찰 계수
+
+        vec3 normalForce = normalForceMag * p;
+        vec3 tangentForce = e - normalForce; // 접선 방향으로 작용하는 힘[cite: 3]
+
+        // 접선 방향의 힘이 (마찰계수 * 수직항력)을 초과하면 미끄러짐을 허용합니다[cite: 3].
+        if (length(tangentForce) > mu_s * normalForceMag) {
+            // 표면 위를 미끄러질 수 있도록 자유도를 2로 변경합니다[cite: 3].
+            constraints[index].ndof = 2;
+
+            // 법선(p) 방향 제약은 유지하되, 접선 방향 목표 속도(z)는 초기화하여 자유롭게 미끄러지게 합니다.
+            vec3 v = nodesIn[index].vel.xyz;
+            float v_dot_n = dot(v, p);
+            constraints[index].z = vec4(-p * v_dot_n, 0.0);
+        }
+    } else if (constraints[index].ndof == 2) {
+        // [추가] 운동 -> 정지 (Kinetic to Static)
+        // 솔버가 방금 적용한 중력/힘이 포함된 이번 스텝의 진짜 속도를 계산
+        vec3 v = nodesIn[index].vel.xyz;
+        vec3 dv = dvBuffer[index].xyz;
+        vec3 v_new = v + dv;
+
+        vec3 v_new_tangent = v_new - dot(v_new, p) * p;
+        //float slipThreshold = 0.0001; 
+        float slipThreshold = 0.02;
+
+        if (length(v_new_tangent) < slipThreshold) {
+            // 속도가 임계치 이하면 다음 스텝부터 고정
+            constraints[index].ndof = 0;
+            constraints[index].z = vec4(-v_new, 0.0);
+            //nodesOut[index].color = vec4(0.0, 1.0, 0.0, 1.0); // 고정 상태를 시각적으로 표시
+        } else {
+            constraints[index].ndof = 2;
+            constraints[index].z = vec4(-p * dot(v, p), 0.0);
+        }
+    }
+}

@@ -20,10 +20,19 @@ struct TriangleElement {
     float inv_du2; float inv_dv2;
 };
 
+struct ConstraintData {
+    int ndof;
+    int _padding[3];
+    vec4 p;
+    vec4 q;
+    vec4 z;
+    vec4 y;
+};
+
 layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
 layout(std430, binding = 11) readonly buffer TriangleElements { TriangleElement triElements[]; };
-// 계산된 df/dx * v0 를 누적할 임시 버퍼 (0으로 초기화되어 있어야 함)
 layout(std430, binding = 13) buffer DFVBuffer { vec4 df_v[]; };
+layout(std430, binding = 17) readonly buffer ConstraintBuffer { ConstraintData constraints[]; };
 
 layout(push_constant) uniform PushConstants {
     float dt;
@@ -46,17 +55,33 @@ void main() {
     uint elementIdx = pc.groupOffset + localIdx;
     TriangleElement tri = triElements[elementIdx];
 
-    vec3 x1 = nodesIn[tri.p1].pos.xyz; vec3 x2 = nodesIn[tri.p2].pos.xyz; vec3 x3 = nodesIn[tri.p3].pos.xyz;
-    vec3 v1 = nodesIn[tri.p1].vel.xyz; vec3 v2 = nodesIn[tri.p2].vel.xyz; vec3 v3 = nodesIn[tri.p3].vel.xyz;
+    vec3 x1 = nodesIn[tri.p1].pos.xyz; 
+    vec3 x2 = nodesIn[tri.p2].pos.xyz; 
+    vec3 x3 = nodesIn[tri.p3].pos.xyz;
+    
+    vec3 y1 = constraints[tri.p1].y.xyz; 
+    vec3 y2 = constraints[tri.p2].y.xyz;
+    vec3 y3 = constraints[tri.p3].y.xyz;
+    
+    vec3 v1_phys = nodesIn[tri.p1].vel.xyz;
+    vec3 v2_phys = nodesIn[tri.p2].vel.xyz;
+    vec3 v3_phys = nodesIn[tri.p3].vel.xyz;
+
+    vec3 v1_eff = v1_phys + (y1 / pc.dt);
+    vec3 v2_eff = v2_phys + (y2 / pc.dt);
+    vec3 v3_eff = v3_phys + (y3 / pc.dt);
 
     vec3 dx1 = x2 - x1; vec3 dx2 = x3 - x1;
-    vec3 dv1 = v2 - v1; vec3 dv2 = v3 - v1; // 속도 차이 (방향 도함수 계산용)
+    vec3 dv1_phys = v2_phys - v1_phys; vec3 dv2_phys = v3_phys - v1_phys; // 속도 차이 (방향 도함수 계산용)
+    vec3 dv1_eff = v2_eff - v1_eff; vec3 dv2_eff = v3_eff - v1_eff; // 속도 차이 (방향 도함수 계산용)
 
     // 1. 상태 행렬 및 변화율(Derivative) 계산
     vec3 w_u = dx1 * tri.inv_du1 + dx2 * tri.inv_du2;
     vec3 w_v = dx1 * tri.inv_dv1 + dx2 * tri.inv_dv2;
-    vec3 dw_u = dv1 * tri.inv_du1 + dv2 * tri.inv_du2;
-    vec3 dw_v = dv1 * tri.inv_dv1 + dv2 * tri.inv_dv2;
+    vec3 dw_u_phys = dv1_phys * tri.inv_du1 + dv2_phys * tri.inv_du2;
+    vec3 dw_v_phys = dv1_phys * tri.inv_dv1 + dv2_phys * tri.inv_dv2;
+    vec3 dw_u_eff = dv1_eff * tri.inv_du1 + dv2_eff * tri.inv_du2;
+    vec3 dw_v_eff = dv1_eff * tri.inv_dv1 + dv2_eff * tri.inv_dv2;
 
     float len_wu = length(w_u); float len_wv = length(w_v);
     float a = tri.restArea;
@@ -70,17 +95,21 @@ void main() {
     float C_u = a * (len_wu - 1.0);
     float C_v = a * (len_wv - 1.0);
 
-    float dC_u = a * dot(n_u, dw_u);
-    float dC_v = a * dot(n_v, dw_v);
+    float dC_u_phys = a * dot(n_u, dw_u_phys);
+    float dC_v_phys = a * dot(n_v, dw_v_phys);
+    float dC_u_eff  = a * dot(n_u, dw_u_eff);
+    float dC_v_eff  = a * dot(n_v, dw_v_eff);
 
-    vec3 dn_u = (len_wu > 1e-6) ? (dw_u - n_u * dot(n_u, dw_u)) / len_wu : vec3(0.0);
-    vec3 dn_v = (len_wv > 1e-6) ? (dw_v - n_v * dot(n_v, dw_v)) / len_wv : vec3(0.0);
+    vec3 dn_u_phys = (len_wu > 1e-6) ? (dw_u_phys - n_u * dot(n_u, dw_u_phys)) / len_wu : vec3(0.0);
+    vec3 dn_v_phys = (len_wv > 1e-6) ? (dw_v_phys - n_v * dot(n_v, dw_v_phys)) / len_wv : vec3(0.0);
+    vec3 dn_u_eff  = (len_wu > 1e-6) ? (dw_u_eff - n_u * dot(n_u, dw_u_eff)) / len_wu : vec3(0.0);
+    vec3 dn_v_eff  = (len_wv > 1e-6) ? (dw_v_eff - n_v * dot(n_v, dw_v_eff)) / len_wv : vec3(0.0);
 
-    vec3 term_u_elastic = stretchStiffness * (dC_u * n_u + C_u * dn_u);
-    vec3 term_v_elastic = stretchStiffness * (dC_v * n_v + C_v * dn_v);
+    vec3 term_u_elastic = stretchStiffness * (dC_u_eff * n_u + C_u * dn_u_eff);
+    vec3 term_v_elastic = stretchStiffness * (dC_v_eff * n_v + C_v * dn_v_eff);
 
-    vec3 term_u_damping = stretchDamping * (dC_u * dn_u); //Unsymmetric damping term is removed
-    vec3 term_v_damping = stretchDamping * (dC_v * dn_v);
+    vec3 term_u_damping = stretchDamping * (dC_u_phys * dn_u_eff); //Unsymmetric damping term is removed
+    vec3 term_v_damping = stretchDamping * (dC_v_phys * dn_v_eff); //Unsymmetric damping term is removed
 
     vec3 term_u = term_u_elastic + term_u_damping;
     vec3 term_v = term_v_elastic + term_v_damping;
@@ -93,18 +122,19 @@ void main() {
     // 3. Shear 힘의 미분 (Jacobian * v0)
     // ==========================================
     float C_s = a * dot(w_u, w_v);
-    float dC_s = a * (dot(dw_u, w_v) + dot(w_u, dw_v));
+    float dC_s_phys = a * (dot(dw_u_phys, w_v) + dot(w_u, dw_v_phys));
+    float dC_s_eff  = a * (dot(dw_u_eff, w_v) + dot(w_u, dw_v_eff));
 
     vec3 dCs_dx2 = a * (tri.inv_du1 * w_v + tri.inv_dv1 * w_u);
     vec3 dCs_dx3 = a * (tri.inv_du2 * w_v + tri.inv_dv2 * w_u);
 
-    vec3 d_dCs_dx2 = a * (tri.inv_du1 * dw_v + tri.inv_dv1 * dw_u);
-    vec3 d_dCs_dx3 = a * (tri.inv_du2 * dw_v + tri.inv_dv2 * dw_u);
+    vec3 d_dCs_dx2_eff = a * (tri.inv_du1 * dw_v_eff + tri.inv_dv1 * dw_u_eff);
+    vec3 d_dCs_dx3_eff = a * (tri.inv_du2 * dw_v_eff + tri.inv_dv2 * dw_u_eff);
 
-    vec3 term_shear_2 = shearStiffness * (dC_s * dCs_dx2 + C_s * d_dCs_dx2);
-    vec3 term_shear_3 = shearStiffness * (dC_s * dCs_dx3 + C_s * d_dCs_dx3);
-    vec3 term_damping_2 = shearDamping * (dC_s * d_dCs_dx2);
-    vec3 term_damping_3 = shearDamping * (dC_s * d_dCs_dx3);
+    vec3 term_shear_2 = shearStiffness * (dC_s_eff * dCs_dx2 + C_s * d_dCs_dx2_eff);
+    vec3 term_shear_3 = shearStiffness * (dC_s_eff * dCs_dx3 + C_s * d_dCs_dx3_eff);
+    vec3 term_damping_2 = shearDamping * (dC_s_phys * d_dCs_dx2_eff);
+    vec3 term_damping_3 = shearDamping * (dC_s_phys * d_dCs_dx3_eff);
 
     vec3 df_shear_2 = -(term_shear_2 + term_damping_2);
     vec3 df_shear_3 = -(term_shear_3 + term_damping_3);

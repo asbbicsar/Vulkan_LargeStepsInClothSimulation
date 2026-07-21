@@ -1,4 +1,4 @@
-#define GLFW_INCLUDE_VULKAN
+ï»¿#define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 
 #define GLM_FORCE_RADIANS
@@ -115,11 +115,11 @@ struct TriangleElement {
     float inv_du1, inv_dv1, inv_du2, inv_dv2;
 };
 struct DihedralBendElement {
-    uint32_t p1, p2; // °øÀ¯ÇÏ´Â ¿§ÁöÀÇ µÎ ²ÀÁşÁ¡
-    uint32_t p3, p4; // ÀÎÁ¢ÇÑ µÎ »ï°¢ÇüÀÇ ³ª¸ÓÁö ²ÀÁşÁ¡µé
+    uint32_t p1, p2; // ê³µìœ í•˜ëŠ” ì—£ì§€ì˜ ë‘ ê¼­ì§“ì 
+    uint32_t p3, p4; // ì¸ì ‘í•œ ë‘ ì‚¼ê°í˜•ì˜ ë‚˜ë¨¸ì§€ ê¼­ì§“ì ë“¤
 
-    float restAngle; // ÃÊ±â ±¸ºÎ·¯Áü °¢µµ (º¸Åë Æò¸éÀÌ¸é 0)
-	float _padding[3]; // 16¹ÙÀÌÆ® Á¤·ÄÀ» À§ÇØ ÆĞµù
+    float restAngle; // ì´ˆê¸° êµ¬ë¶€ëŸ¬ì§ ê°ë„ (ë³´í†µ í‰ë©´ì´ë©´ 0)
+	float _padding[3]; // 16ë°”ì´íŠ¸ ì •ë ¬ì„ ìœ„í•´ íŒ¨ë”©
 };
 struct BCRSMetadata {
     std::vector<uint32_t> row_ptr;
@@ -147,13 +147,13 @@ BCRSMetadata bcrs;
 BCRSMetadata generateBCRS(uint32_t numNodes,
     const std::vector<uint32_t>& indices,
     const std::vector<DihedralBendElement>& bends) {
-    // 1. ÀÎÁ¢ ¸®½ºÆ® »ı¼º (°¢ ³ëµåº° ¿¬°áµÈ ³ëµå ÁıÇÕ)
+    // 1. ì¸ì ‘ ë¦¬ìŠ¤íŠ¸ ìƒì„± (ê° ë…¸ë“œë³„ ì—°ê²°ëœ ë…¸ë“œ ì§‘í•©)
     std::vector<std::set<uint32_t>> adj(numNodes);
 
-    // ¸ğµç ³ëµå´Â ÀÚ±â ÀÚ½Å°ú ¿¬°áµÊ (´ë°¢ ¼ººĞ A_ii)
+    // ëª¨ë“  ë…¸ë“œëŠ” ìê¸° ìì‹ ê³¼ ì—°ê²°ë¨ (ëŒ€ê° ì„±ë¶„ A_ii)
     for (uint32_t i = 0; i < numNodes; ++i) adj[i].insert(i);
 
-    // »ï°¢Çü ±â¹İ ¿¬°á (p1-p2, p2-p3, p3-p1)
+    // ì‚¼ê°í˜• ê¸°ë°˜ ì—°ê²° (p1-p2, p2-p3, p3-p1)
     for (size_t i = 0; i < indices.size(); i += 3) {
         uint32_t p[3] = { indices[i], indices[i + 1], indices[i + 2] };
         for (int a = 0; a < 3; ++a) {
@@ -164,7 +164,7 @@ BCRSMetadata generateBCRS(uint32_t numNodes,
         }
     }
 
-    // Bend ¿ä¼Ò ±â¹İ ¿¬°á (p1-p2, p1-p3, p1-p4, p2-p3, p2-p4, p3-p4)
+    // Bend ìš”ì†Œ ê¸°ë°˜ ì—°ê²° (p1-p2, p1-p3, p1-p4, p2-p3, p2-p4, p3-p4)
     for (const auto& b : bends) {
         uint32_t p[4] = { b.p1, b.p2, b.p3, b.p4 };
         for (int a = 0; a < 4; ++a) {
@@ -175,7 +175,7 @@ BCRSMetadata generateBCRS(uint32_t numNodes,
         }
     }
 
-    // 2. BCRS ±¸Á¶ º¯È¯
+    // 2. BCRS êµ¬ì¡° ë³€í™˜
     BCRSMetadata bcrs;
     bcrs.row_ptr.push_back(0);
     for (uint32_t i = 0; i < numNodes; ++i) {
@@ -194,16 +194,16 @@ ColoredElements<TriangleElement> colorTriangleElements(
 ) {
     std::vector<std::vector<TriangleElement>> colorGroups;
 
-    // ÇÙ½É ÃÖÀûÈ­: °¢ ÆÄÆ¼Å¬ÀÌ ¾î¶² »ö»ó¿¡ ¼ÓÇØÀÖ´ÂÁö¸¦ 32ºñÆ® Á¤¼öÀÇ 'ºñÆ®'·Î ÀúÀåÇÕ´Ï´Ù.
-    // (¿¹: 0¹ø ºñÆ®°¡ 1ÀÌ¸é Color 0¿¡ ¼ÓÇÔ, 2¹ø ºñÆ®°¡ 1ÀÌ¸é Color 2¿¡ ¼ÓÇÔ)
+    // í•µì‹¬ ìµœì í™”: ê° íŒŒí‹°í´ì´ ì–´ë–¤ ìƒ‰ìƒì— ì†í•´ìˆëŠ”ì§€ë¥¼ 32ë¹„íŠ¸ ì •ìˆ˜ì˜ 'ë¹„íŠ¸'ë¡œ ì €ì¥í•©ë‹ˆë‹¤.
+    // (ì˜ˆ: 0ë²ˆ ë¹„íŠ¸ê°€ 1ì´ë©´ Color 0ì— ì†í•¨, 2ë²ˆ ë¹„íŠ¸ê°€ 1ì´ë©´ Color 2ì— ì†í•¨)
     std::vector<uint32_t> particleUsedColors(numParticles, 0U);
 
     for (const auto& c : elements) {
-        // ¼¼ ÆÄÆ¼Å¬ÀÌ ÀÌ¹Ì »ç¿ë ÁßÀÎ »ö»óµéÀÇ ÇÕÁıÇÕÀ» ºñÆ® ´ÜÀ§ OR ¿¬»êÀ¸·Î ÇÑ ¹ø¿¡ ±¸ÇÕ´Ï´Ù.
+        // ì„¸ íŒŒí‹°í´ì´ ì´ë¯¸ ì‚¬ìš© ì¤‘ì¸ ìƒ‰ìƒë“¤ì˜ í•©ì§‘í•©ì„ ë¹„íŠ¸ ë‹¨ìœ„ OR ì—°ì‚°ìœ¼ë¡œ í•œ ë²ˆì— êµ¬í•©ë‹ˆë‹¤.
         uint32_t usedMask = particleUsedColors[c.p1] | particleUsedColors[c.p2] | particleUsedColors[c.p3];
 
         int color = 0;
-        // lowest valid bit (0ÀÎ °¡Àå ³·Àº ºñÆ® ÀÚ¸®¼ö)¸¦ Ã£½À´Ï´Ù.
+        // lowest valid bit (0ì¸ ê°€ì¥ ë‚®ì€ ë¹„íŠ¸ ìë¦¬ìˆ˜)ë¥¼ ì°¾ìŠµë‹ˆë‹¤.
         while ((usedMask & (1U << color)) != 0) {
             color++;
             if (color >= 32) {
@@ -211,22 +211,22 @@ ColoredElements<TriangleElement> colorTriangleElements(
             }
         }
 
-        // »õ·Î¿î »ö»ó ±×·ìÀÌ ÇÊ¿äÇÏ¸é ÇÒ´ç
+        // ìƒˆë¡œìš´ ìƒ‰ìƒ ê·¸ë£¹ì´ í•„ìš”í•˜ë©´ í• ë‹¹
         if (color == colorGroups.size()) {
             colorGroups.push_back(std::vector<TriangleElement>());
         }
 
-        // ÇØ´ç »ö»ó ±×·ì¿¡ »ï°¢Çü Ãß°¡
+        // í•´ë‹¹ ìƒ‰ìƒ ê·¸ë£¹ì— ì‚¼ê°í˜• ì¶”ê°€
         colorGroups[color].push_back(c);
 
-        // ÇØ´ç ÆÄÆ¼Å¬µé¿¡ ÇöÀç »ö»ó(ºñÆ®)ÀÌ »ç¿ëµÇ¾úÀ½À» Ç¥½Ã
+        // í•´ë‹¹ íŒŒí‹°í´ë“¤ì— í˜„ì¬ ìƒ‰ìƒ(ë¹„íŠ¸)ì´ ì‚¬ìš©ë˜ì—ˆìŒì„ í‘œì‹œ
         uint32_t colorBit = (1U << color);
         particleUsedColors[c.p1] |= colorBit;
         particleUsedColors[c.p2] |= colorBit;
         particleUsedColors[c.p3] |= colorBit;
     }
 
-    // Vulkan ¹öÆÛ¿¡ ¿Ã¸®±â À§ÇØ 1Â÷¿ø ¹è¿­·Î Flattening
+    // Vulkan ë²„í¼ì— ì˜¬ë¦¬ê¸° ìœ„í•´ 1ì°¨ì› ë°°ì—´ë¡œ Flattening
     ColoredElements<TriangleElement> result;
     uint32_t currentOffset = 0;
 
@@ -251,12 +251,12 @@ ColoredElements<DihedralBendElement> colorBendElements(
     std::vector<uint64_t> particleUsedColors(numParticles, 0ULL);
 
     for (const auto& c : elements) {
-        // ³× ÆÄÆ¼Å¬ÀÌ ÀÌ¹Ì »ç¿ë ÁßÀÎ »ö»óµéÀÇ ÇÕÁıÇÕÀ» ºñÆ® ´ÜÀ§ OR ¿¬»êÀ¸·Î ÇÑ ¹ø¿¡ ±¸ÇÕ´Ï´Ù.
+        // ë„¤ íŒŒí‹°í´ì´ ì´ë¯¸ ì‚¬ìš© ì¤‘ì¸ ìƒ‰ìƒë“¤ì˜ í•©ì§‘í•©ì„ ë¹„íŠ¸ ë‹¨ìœ„ OR ì—°ì‚°ìœ¼ë¡œ í•œ ë²ˆì— êµ¬í•©ë‹ˆë‹¤.
         uint64_t usedMask = particleUsedColors[c.p1] | particleUsedColors[c.p2] 
             | particleUsedColors[c.p3] | particleUsedColors[c.p4];
 
         int color = 0;
-        // lowest valid bit (0ÀÎ °¡Àå ³·Àº ºñÆ® ÀÚ¸®¼ö)¸¦ Ã£À½
+        // lowest valid bit (0ì¸ ê°€ì¥ ë‚®ì€ ë¹„íŠ¸ ìë¦¬ìˆ˜)ë¥¼ ì°¾ìŒ
         while ((usedMask & (1ULL << color)) != 0) {
             color++;
             if (color >= 64) {
@@ -264,15 +264,15 @@ ColoredElements<DihedralBendElement> colorBendElements(
             }
         }
 
-        // »õ·Î¿î »ö»ó ±×·ìÀÌ ÇÊ¿äÇÏ¸é ÇÒ´ç
+        // ìƒˆë¡œìš´ ìƒ‰ìƒ ê·¸ë£¹ì´ í•„ìš”í•˜ë©´ í• ë‹¹
         if (color == colorGroups.size()) {
             colorGroups.push_back(std::vector<DihedralBendElement>());
         }
 
-        // ÇØ´ç »ö»ó ±×·ì¿¡ BendElement Ãß°¡
+        // í•´ë‹¹ ìƒ‰ìƒ ê·¸ë£¹ì— BendElement ì¶”ê°€
         colorGroups[color].push_back(c);
 
-        // ÇØ´ç ÆÄÆ¼Å¬µé¿¡ ÇöÀç »ö»ó(ºñÆ®)ÀÌ »ç¿ëµÇ¾úÀ½À» Ç¥½Ã
+        // í•´ë‹¹ íŒŒí‹°í´ë“¤ì— í˜„ì¬ ìƒ‰ìƒ(ë¹„íŠ¸)ì´ ì‚¬ìš©ë˜ì—ˆìŒì„ í‘œì‹œ
         uint64_t colorBit = (1ULL << color);
         particleUsedColors[c.p1] |= colorBit;
         particleUsedColors[c.p2] |= colorBit;
@@ -280,7 +280,7 @@ ColoredElements<DihedralBendElement> colorBendElements(
         particleUsedColors[c.p4] |= colorBit;
     }
 
-    // Vulkan ¹öÆÛ¿¡ ¿Ã¸®±â À§ÇØ 1Â÷¿ø ¹è¿­·Î Flattening
+    // Vulkan ë²„í¼ì— ì˜¬ë¦¬ê¸° ìœ„í•´ 1ì°¨ì› ë°°ì—´ë¡œ Flattening
     ColoredElements<DihedralBendElement> result;
     uint32_t currentOffset = 0;
 
@@ -304,16 +304,16 @@ void generateElementsAndColors(
     ColoredElements<DihedralBendElement>& outBendColoring
 ) {
     std::vector<TriangleElement> triElements;
-    // ¿§Áö °øÀ¯¸¦ Ã£±â À§ÇÑ ¸Ê (Key: Á¤·ÄµÈ ¿§Áö ¾ç³¡Á¡, Value: ³¯°³Á¡ p3)
+    // ì—£ì§€ ê³µìœ ë¥¼ ì°¾ê¸° ìœ„í•œ ë§µ (Key: ì •ë ¬ëœ ì—£ì§€ ì–‘ëì , Value: ë‚ ê°œì  p3)
     std::map<std::pair<uint32_t, uint32_t>, std::vector<uint32_t>> edgeToWings;
 
-    // 1. »ï°¢Çü ¿ä¼Ò »ı¼º
+    // 1. ì‚¼ê°í˜• ìš”ì†Œ ìƒì„±
     for (size_t i = 0; i < indices.size(); i += 3) {
         uint32_t p1 = indices[i];
         uint32_t p2 = indices[i + 1];
         uint32_t p3 = indices[i + 2];
 
-        // ÃÊ±â (u, v) Â÷ÀÌ ¹× ¸éÀû °è»ê
+        // ì´ˆê¸° (u, v) ì°¨ì´ ë° ë©´ì  ê³„ì‚°
         float du1 = nodes[p2].u - nodes[p1].u;
         float dv1 = nodes[p2].v - nodes[p1].v;
         float du2 = nodes[p3].u - nodes[p1].u;
@@ -332,7 +332,7 @@ void generateElementsAndColors(
         tri.inv_dv2 = du1 * invDet;
         triElements.push_back(tri);
 
-        // ¿§Áö ¸Ê¿¡ µî·Ï (Bend ¿ä¼Ò »ı¼ºÀ» À§ÇÔ)
+        // ì—£ì§€ ë§µì— ë“±ë¡ (Bend ìš”ì†Œ ìƒì„±ì„ ìœ„í•¨)
         auto addEdge = [&](uint32_t a, uint32_t b, uint32_t wing) {
             uint32_t min_p = std::min(a, b);
             uint32_t max_p = std::max(a, b);
@@ -343,25 +343,25 @@ void generateElementsAndColors(
         addEdge(p3, p1, p2);
     }
 
-    // 2. ÀÌ¸é°¢(Bend) ¿ä¼Ò »ı¼º
+    // 2. ì´ë©´ê°(Bend) ìš”ì†Œ ìƒì„±
     std::vector<DihedralBendElement> bendElements;
     for (const auto& pair : edgeToWings) {
-        // ³»ºÎ ¿§ÁöÀÎ °æ¿ì¿¡¸¸ (µÎ °³ÀÇ »ï°¢ÇüÀÌ °øÀ¯)
+        // ë‚´ë¶€ ì—£ì§€ì¸ ê²½ìš°ì—ë§Œ (ë‘ ê°œì˜ ì‚¼ê°í˜•ì´ ê³µìœ )
         if (pair.second.size() == 2) {
             DihedralBendElement bend{};
             bend.p1 = pair.first.first;
             bend.p2 = pair.first.second;
-            bend.p3 = pair.second[0]; // ³¯°³ 1
-            bend.p4 = pair.second[1]; // ³¯°³ 2
-            bend.restAngle = 0.0f;    // Æò¸é ¿Ê°¨ °¡Á¤
+            bend.p3 = pair.second[0]; // ë‚ ê°œ 1
+            bend.p4 = pair.second[1]; // ë‚ ê°œ 2
+            bend.restAngle = 0.0f;    // í‰ë©´ ì˜·ê° ê°€ì •
             bendElements.push_back(bend);
         }
     }
 
-    // 3. 32ºñÆ® / 64ºñÆ® ÄÃ·¯¸µ ¼öÇà (ÀÌÀü ´äº¯ÀÇ ÇÔ¼ö »ç¿ë)
+    // 3. 32ë¹„íŠ¸ / 64ë¹„íŠ¸ ì»¬ëŸ¬ë§ ìˆ˜í–‰ (ì´ì „ ë‹µë³€ì˜ í•¨ìˆ˜ ì‚¬ìš©)
     outTriColoring = colorTriangleElements(triElements, nodes.size());
     outBendColoring = colorBendElements(bendElements, nodes.size());
-	bcrs =generateBCRS(nodes.size(), indices, bendElements); // BCRS »ı¼º
+	bcrs =generateBCRS(nodes.size(), indices, bendElements); // BCRS ìƒì„±
 }
 
 
@@ -399,16 +399,18 @@ static std::vector<ClothNode> generateClothNodes(uint32_t width, uint32_t height
 
             float posX = x * spacing - (width * spacing) / 2.0f;
             float posY = 0.6f;
-            float posZ = (y * spacing - (height * spacing) / 2.0f);
+            float posZ = -(y * spacing - (height * spacing) / 2.0f) + 0.5f;
             node.pos = glm::vec4(posX, posY, posZ, 0.0f);
 
             node.vel = glm::vec4(0.0f);
 
-            node.color = glm::vec4(0.0f, x / (float)width, y / (float)height, 0.0f);
+            //node.color = glm::vec4(0.0f, x / (float)width, y / (float)height, 0.0f);
+			node.color = glm::vec4(0.1f, 0.1f, 0.5f, 0.0f);
 
             node.normal = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
 
             node.isFixed = (y == height - 1) && (x == 0 || x == width - 1) ? 1.0f : 0.0f;
+            //node.isFixed = 0.0f;
 
             node.u = static_cast<float>(x) / static_cast<float>(width > 1 ? width - 1 : 1);
             node.v = static_cast<float>(y) / static_cast<float>(height > 1 ? height - 1 : 1);
@@ -442,6 +444,337 @@ static std::vector<uint32_t> generateClothIndices(uint32_t width, uint32_t heigh
 
 const std::vector<ClothNode> nodes = generateClothNodes(50, 50, 0.02f);
 const std::vector<uint32_t> indices = generateClothIndices(50, 50);
+
+// ìµœì í™”ëœ ê³ ì²´ ë‹¤ë©´ì²´ì˜ ì‚¼ê°í˜• ë©´ ì •ë³´ (GPU êµ¬ì¡°ì²´)
+struct SolidTriangle {
+    alignas(16) glm::vec4 v0;     // ì²« ë²ˆì§¸ ê¼­ì§“ì  ì¢Œí‘œ
+    alignas(16) glm::vec4 v1;     // ë‘ ë²ˆì§¸ ê¼­ì§“ì  ì¢Œí‘œ
+    alignas(16) glm::vec4 v2;     // ì„¸ ë²ˆì§¸ ê¼­ì§“ì  ì¢Œí‘œ
+    alignas(16) glm::vec4 normal; // ì‚¼ê°í˜• ë©´ì˜ ë²•ì„  ë²¡í„° (ë‘ê»˜ ë° ì•ˆíŒ íŒì •ìš©)
+};
+
+// BVH íŠ¸ë¦¬ ë…¸ë“œ (GPU êµ¬ì¡°ì²´)
+struct BVHNode {
+    alignas(16) glm::vec4 aabbMin; // xyz = Bounding Box Min
+    alignas(16) glm::vec4 aabbMax; // xyz = Bounding Box Max
+    alignas(4) int leftChild;      // -1ì´ë©´ ë¦¬í”„(Leaf) ë…¸ë“œ
+    alignas(4) int rightChild;     // -1ì´ë©´ ë¦¬í”„(Leaf) ë…¸ë“œ
+    alignas(4) int triangleIndex;  // ë¦¬í”„ ë…¸ë“œì¼ ê²½ìš° ì‚¼ê°í˜• ì¸ë±ìŠ¤, ì•„ë‹ˆë©´ -1
+    alignas(4) int padding;
+};
+
+// ê³ ì²´ ê°ì²´ ë° BVH ê´€ë¦¬ í´ë˜ìŠ¤
+class SolidObject {
+public:
+    std::vector<SolidTriangle> triangles;
+    std::vector<BVHNode> bvhNodes;
+
+    // ì›ê¸°ë‘¥(Cylinder) ë©”ì‰¬ ìƒì„± (yì¶• ì •ë ¬)
+    void generateCylinder_Lagacy(float radius, float height, int sectors, glm::vec3 centerOffset = glm::vec3(0.0f)) {
+        triangles.clear();
+        float halfHeight = height * 0.5f;
+
+        // ì„¸ ì ìœ¼ë¡œ í‘œë©´ì˜ ë²•ì„  ë²¡í„°(ë°”ê¹¥ìª½)ë¥¼ ê³„ì‚°í•˜ëŠ” ëŒë‹¤ í•¨ìˆ˜
+        auto computeNormal = [](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2) {
+            return glm::normalize(glm::cross(p2 - p0, p1 - p0));
+            };
+
+        // 1. ì¸¡ë©´(Side wall) ìƒì„±
+        for (int i = 0; i < sectors; ++i) {
+            float theta1 = ((float)i / sectors) * glm::two_pi<float>();
+            float theta2 = ((float)(i + 1) / sectors) * glm::two_pi<float>();
+
+            float x1 = std::cos(theta1) * radius;
+            float z1 = std::sin(theta1) * radius;
+            float x2 = std::cos(theta2) * radius;
+            float z2 = std::sin(theta2) * radius;
+
+            glm::vec3 p0(x1, -halfHeight, z1);
+            glm::vec3 p1(x2, -halfHeight, z2);
+            glm::vec3 p2(x2, halfHeight, z2);
+            glm::vec3 p3(x1, halfHeight, z1);
+
+            p0 += centerOffset; p1 += centerOffset; p2 += centerOffset; p3 += centerOffset;
+
+            // ì‚¬ê°í˜•ì„ ë‘ ê°œì˜ ì‚¼ê°í˜•ìœ¼ë¡œ ë¶„í• 
+            glm::vec3 n1 = computeNormal(p0, p1, p2);
+            triangles.push_back({
+                glm::vec4(p0, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(n1, 0.0f)
+                });
+
+            glm::vec3 n2 = computeNormal(p0, p2, p3);
+            triangles.push_back({
+                glm::vec4(p0, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(p3, 1.0f), glm::vec4(n2, 0.0f)
+                });
+        }
+
+        // 2. ìœ„ìª½ ë©´(Top Cap) ìƒì„±
+        glm::vec3 topCenter(0.0f, halfHeight, 0.0f);
+        topCenter += centerOffset;
+        for (int i = 0; i < sectors; ++i) {
+            float theta1 = ((float)i / sectors) * glm::two_pi<float>();
+            float theta2 = ((float)(i + 1) / sectors) * glm::two_pi<float>();
+
+            glm::vec3 p1(std::cos(theta1) * radius, halfHeight, std::sin(theta1) * radius);
+            glm::vec3 p2(std::cos(theta2) * radius, halfHeight, std::sin(theta2) * radius);
+            p1 += centerOffset; p2 += centerOffset;
+
+            glm::vec3 n = computeNormal(topCenter, p1, p2);
+            triangles.push_back({
+                glm::vec4(topCenter, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(n, 0.0f)
+                });
+        }
+    }
+
+    // ë² ë²¨(ëª¨ë”°ê¸°) ì²˜ë¦¬ëœ ì›ê¸°ë‘¥ ë©”ì‰¬ ìƒì„± (yì¶• ì •ë ¬)
+    // ìœ—ë©´ê³¼ ì•„ë«ë©´ì˜ í‰ë©´ì„ ìœ ì§€í•˜ë©´ì„œ 90ë„ ëª¨ì„œë¦¬ë§Œ ë‘¥ê¸€ê²Œ ê¹ì•„ Jumpy í˜„ìƒì„ ë°©ì§€í•©ë‹ˆë‹¤.
+    void generateBeveledCylinder(float radius, float height, float bevelRadius, int sectors, int bevelSegments, glm::vec3 centerOffset = glm::vec3(0.0f)) {
+        triangles.clear();
+        float halfHeight = height * 0.5f;
+
+        // ë² ë²¨ ë°˜ê²½ì´ ì „ì²´ í¬ê¸°ë¥¼ ì´ˆê³¼í•˜ì§€ ì•Šë„ë¡ ì•ˆì „ì¥ì¹˜ ì ìš©
+        bevelRadius = std::min(bevelRadius, std::min(radius, halfHeight));
+        float innerRadius = radius - bevelRadius;
+
+        // í”„ë¡œíŒŒì¼(2D ë‹¨ë©´) ì¢Œí‘œ ìƒì„± (Yì¶•ì„ ë”°ë¼ ìœ„ì—ì„œ ì•„ë˜ë¡œ)
+        std::vector<glm::vec2> profile;
+
+        // 1. ìœ—ë©´ ì¤‘ì‹¬ì 
+        profile.push_back({ 0.0f, halfHeight });
+
+        // 2. ìƒë‹¨ ëª¨ì„œë¦¬ ë² ë²¨ (90ë„ ê³¡ì„ )
+        for (int i = 0; i <= bevelSegments; ++i) {
+            float angle = (float)i / bevelSegments * (glm::pi<float>() / 2.0f);
+            float px = innerRadius + bevelRadius * std::sin(angle);
+            float py = halfHeight - bevelRadius + bevelRadius * std::cos(angle);
+            profile.push_back({ px, py });
+        }
+
+        // 3. í•˜ë‹¨ ëª¨ì„œë¦¬ ë² ë²¨ (90ë„ ê³¡ì„ )
+        for (int i = 0; i <= bevelSegments; ++i) {
+            float angle = (glm::pi<float>() / 2.0f) + (float)i / bevelSegments * (glm::pi<float>() / 2.0f);
+            float px = innerRadius + bevelRadius * std::sin(angle);
+            float py = -halfHeight + bevelRadius + bevelRadius * std::cos(angle);
+            profile.push_back({ px, py });
+        }
+
+        // 4. ì•„ë«ë©´ ì¤‘ì‹¬ì 
+        profile.push_back({ 0.0f, -halfHeight });
+
+        // ì„¸ ì ìœ¼ë¡œ í‘œë©´ì˜ ë²•ì„  ë²¡í„°(ë°”ê¹¥ìª½)ë¥¼ ê³„ì‚°í•˜ëŠ” ëŒë‹¤ í•¨ìˆ˜
+        auto computeNormal = [](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2) {
+            return glm::normalize(glm::cross(p2 - p0, p1 - p0));
+            };
+
+        // í–‰(Row)ê³¼ ì—´(Col) ì¸ë±ìŠ¤ë¥¼ ê¸°ë°˜ìœ¼ë¡œ 3D ì¢Œí‘œë¥¼ ê³„ì‚°í•˜ëŠ” ëŒë‹¤ í•¨ìˆ˜
+        auto getPos = [&](int r, int c) -> glm::vec3 {
+            float theta = (float)c / sectors * glm::two_pi<float>();
+            float px = profile[r].x;
+            float py = profile[r].y;
+            return glm::vec3(px * std::cos(theta), py, px * std::sin(theta));
+            };
+
+        int totalRows = profile.size();
+
+        // ê²©ì(Grid)ë¥¼ ìˆœíšŒí•˜ë©° ì‚¼ê°í˜• ë©”ì‰¬ ìƒì„±
+        for (int r = 0; r < totalRows - 1; ++r) {
+            for (int c = 0; c < sectors; ++c) {
+                // CCW ë°©í–¥ìœ¼ë¡œ ì •ì  êµ¬ì„± (ë°”ê¹¥ìª½ì„ ë°”ë¼ë³´ë„ë¡)
+                glm::vec3 p0 = getPos(r + 1, c) + centerOffset;     // Bottom-Left
+                glm::vec3 p1 = getPos(r + 1, c + 1) + centerOffset; // Bottom-Right
+                glm::vec3 p2 = getPos(r, c + 1) + centerOffset;     // Top-Right
+                glm::vec3 p3 = getPos(r, c) + centerOffset;         // Top-Left
+
+                // ì‚¼ê°í˜• 1 (ì•„ë«ë©´ ì¤‘ì‹¬ì¸ ê²½ìš° p0 == p1 ì´ë¯€ë¡œ ìƒì„± ìŠ¤í‚µ)
+                if (r < totalRows - 2) {
+                    glm::vec3 n1 = computeNormal(p0, p1, p2);
+                    triangles.push_back({
+                        glm::vec4(p0, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(n1, 0.0f)
+                        });
+                }
+
+                // ì‚¼ê°í˜• 2 (ìœ—ë©´ ì¤‘ì‹¬ì¸ ê²½ìš° p2 == p3 ì´ë¯€ë¡œ ìƒì„± ìŠ¤í‚µ)
+                if (r > 0) {
+                    glm::vec3 n2 = computeNormal(p0, p2, p3);
+                    triangles.push_back({
+                        glm::vec4(p0, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(p3, 1.0f), glm::vec4(n2, 0.0f)
+                        });
+                }
+            }
+        }
+    }
+
+    // ë‘¥ê·¼ ëª¨ì„œë¦¬ë¥¼ ê°€ì§„ ìº¡ìŠ(Capsule) ë©”ì‰¬ ìƒì„± (yì¶• ì •ë ¬)
+    // ë‚ ì¹´ë¡œìš´ 90ë„ ëª¨ì„œë¦¬ë¥¼ ë°˜êµ¬ í˜•íƒœë¡œ ë¶€ë“œëŸ½ê²Œ ê¹ì•„ Jumpy í˜„ìƒì„ ì›ì²œ ì°¨ë‹¨í•©ë‹ˆë‹¤.
+    void generateCapsule(float radius, float cylinderHeight, int sectors, int rings, glm::vec3 centerOffset = glm::vec3(0.0f)) {
+        triangles.clear();
+        float halfHeight = cylinderHeight * 0.5f; // ì§ì„  ì›í†µ êµ¬ê°„ì˜ ì ˆë°˜ ë†’ì´
+
+        // ì„¸ ì ìœ¼ë¡œ í‘œë©´ì˜ ë²•ì„  ë²¡í„°(ë°”ê¹¥ìª½)ë¥¼ ê³„ì‚°í•˜ëŠ” ëŒë‹¤ í•¨ìˆ˜ (ê¸°ì¡´ê³¼ ë™ì¼)
+        auto computeNormal = [](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2) {
+            return glm::normalize(glm::cross(p2 - p0, p1 - p0));
+            };
+
+        // í–‰(Row)ê³¼ ì—´(Col) ì¸ë±ìŠ¤ë¥¼ ê¸°ë°˜ìœ¼ë¡œ êµ¬ë©´/ì›í†µ ì¢Œí‘œê³„ë¥¼ ê³„ì‚°í•˜ëŠ” ëŒë‹¤ í•¨ìˆ˜
+        auto getPos = [&](int r, int c) -> glm::vec3 {
+            float phi, y, r_xz;
+            if (r <= rings) {
+                // ìƒë‹¨ ë°˜êµ¬ (Top Hemisphere)
+                phi = (float)r / rings * (glm::pi<float>() / 2.0f);
+                y = halfHeight + radius * std::cos(phi);
+                r_xz = radius * std::sin(phi);
+            }
+            else {
+                // í•˜ë‹¨ ë°˜êµ¬ (Bottom Hemisphere)
+                phi = (glm::pi<float>() / 2.0f) + (float)(r - rings - 1) / rings * (glm::pi<float>() / 2.0f);
+                y = -halfHeight + radius * std::cos(phi);
+                r_xz = radius * std::sin(phi);
+            }
+            float theta = (float)c / sectors * glm::two_pi<float>();
+            return glm::vec3(r_xz * std::cos(theta), y, r_xz * std::sin(theta));
+            };
+
+        int totalRows = 2 * rings + 2;
+
+        // ê²©ì(Grid)ë¥¼ ìˆœíšŒí•˜ë©° ì‚¼ê°í˜• ë©”ì‰¬ ìƒì„±
+        for (int r = 0; r < totalRows - 1; ++r) {
+            for (int c = 0; c < sectors; ++c) {
+                // CCW ë°©í–¥ìœ¼ë¡œ ì •ì  êµ¬ì„± (ë°”ê¹¥ìª½ì„ ë°”ë¼ë³´ë„ë¡)
+                glm::vec3 p0 = getPos(r + 1, c) + centerOffset;     // Bottom-Left
+                glm::vec3 p1 = getPos(r + 1, c + 1) + centerOffset; // Bottom-Right
+                glm::vec3 p2 = getPos(r, c + 1) + centerOffset;     // Top-Right
+                glm::vec3 p3 = getPos(r, c) + centerOffset;         // Top-Left
+
+                // ì‚¼ê°í˜• 1 (ë‚¨ê·¹ì¸ ê²½ìš° p0 == p1 ì´ë¯€ë¡œ ìƒì„± ìŠ¤í‚µ)
+                if (r < totalRows - 2) {
+                    glm::vec3 n1 = computeNormal(p0, p1, p2);
+                    triangles.push_back({
+                        glm::vec4(p0, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(n1, 0.0f)
+                        });
+                }
+
+                // ì‚¼ê°í˜• 2 (ë¶ê·¹ì¸ ê²½ìš° p2 == p3 ì´ë¯€ë¡œ ìƒì„± ìŠ¤í‚µ)
+                if (r > 0) {
+                    glm::vec3 n2 = computeNormal(p0, p2, p3);
+                    triangles.push_back({
+                        glm::vec4(p0, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(p3, 1.0f), glm::vec4(n2, 0.0f)
+                        });
+                }
+            }
+        }
+    }
+
+    // BVH êµ¬ì¶• ì‹œì‘
+    void buildBVH() {
+        bvhNodes.clear();
+        std::vector<int> triIndices(triangles.size());
+        for (int i = 0; i < triangles.size(); ++i) {
+            triIndices[i] = i;
+        }
+        buildRecursive(triIndices, 0, triIndices.size());
+    }
+
+    std::vector<ClothNode> getRenderVertices() const {
+        std::vector<ClothNode> renderVerts;
+        renderVerts.reserve(triangles.size() * 3);
+
+        // ì›ê¸°ë‘¥ì˜ ìƒ‰ìƒì„ ëˆˆì— ë„ëŠ” ë¶‰ì€ìƒ‰ìœ¼ë¡œ ì§€ì •
+        glm::vec4 color = glm::vec4(0.2f, 0.1f, 0.1f, 1.0f);
+
+        for (const auto& tri : triangles) {
+            ClothNode n0{}, n1{}, n2{};
+
+            n0.pos = tri.v0; n0.color = color;
+            n1.pos = tri.v1; n1.color = color;
+            n2.pos = tri.v2; n2.color = color;
+
+            renderVerts.push_back(n0);
+            renderVerts.push_back(n1);
+            renderVerts.push_back(n2);
+        }
+        return renderVerts;
+    }
+
+private:
+    // ì‚¼ê°í˜•ì˜ ì¤‘ì‹¬(Centroid) ê³„ì‚°
+    glm::vec3 getCentroid(const SolidTriangle& tri) {
+        return glm::vec3(tri.v0 + tri.v1 + tri.v2) / 3.0f;
+    }
+
+    // ì¬ê·€ì  BVH ë¶„í• 
+    int buildRecursive(std::vector<int>& triIndices, int start, int end) {
+        int nodeIndex = bvhNodes.size();
+        bvhNodes.push_back(BVHNode());
+
+        glm::vec3 minPos = glm::vec3(std::numeric_limits<float>::max());
+        glm::vec3 maxPos = glm::vec3(-std::numeric_limits<float>::max());
+
+        // AABB ê³„ì‚° (flattened êµ¬ì¡°ì— ë§ê²Œ ìˆ˜ì •)
+        for (int i = start; i < end; ++i) {
+            const SolidTriangle& tri = triangles[triIndices[i]];
+            glm::vec3 p0 = glm::vec3(tri.v0);
+            glm::vec3 p1 = glm::vec3(tri.v1);
+            glm::vec3 p2 = glm::vec3(tri.v2);
+
+            minPos = glm::min(minPos, glm::min(p0, glm::min(p1, p2)));
+            maxPos = glm::max(maxPos, glm::max(p0, glm::max(p1, p2)));
+        }
+
+        bvhNodes[nodeIndex].aabbMin = glm::vec4(minPos, 0.0f);
+        bvhNodes[nodeIndex].aabbMax = glm::vec4(maxPos, 0.0f);
+
+        // ë¦¬í”„ ë…¸ë“œ
+        if (end - start == 1) {
+            bvhNodes[nodeIndex].leftChild = -1;
+            bvhNodes[nodeIndex].rightChild = -1;
+            bvhNodes[nodeIndex].triangleIndex = triIndices[start];
+        }
+        // ë‚´ë¶€ ë…¸ë“œ
+        else {
+            glm::vec3 extent = maxPos - minPos;
+            int axis = 0;
+            if (extent.y > extent.x) axis = 1;
+            if (extent.z > extent[axis]) axis = 2;
+
+            std::sort(triIndices.begin() + start, triIndices.begin() + end,
+                [&](int a, int b) {
+                    return getCentroid(triangles[a])[axis] < getCentroid(triangles[b])[axis];
+                });
+
+            int mid = start + (end - start) / 2;
+            int leftChild = buildRecursive(triIndices, start, mid);
+            int rightChild = buildRecursive(triIndices, mid, end);
+
+            bvhNodes[nodeIndex].leftChild = leftChild;
+            bvhNodes[nodeIndex].rightChild = rightChild;
+            bvhNodes[nodeIndex].triangleIndex = -1;
+        }
+
+        return nodeIndex;
+    }
+};
+
+
+
+static SolidObject createCollisionCylinder() {
+    SolidObject obj;
+    //obj.generateCylinder(0.2f, 0.4f, 128, glm::vec3(0.0f, -0.5f, 0.0f));
+	obj.generateBeveledCylinder(0.4f, 0.4f, 0.05f, 128, 16, glm::vec3(0.0f, -0.5f, 0.0f));
+    //obj.generateCapsule(0.4f, 0.4f, 128, 32, glm::vec3(0.0f, -0.5f, 0.0f));
+    obj.buildBVH();
+    return obj;
+}
+
+const SolidObject collisionObject = createCollisionCylinder();
+
+struct ConstraintData {
+    int ndof;
+    int _padding[3];
+    glm::vec4 p;  // ì œì•½ ë°©í–¥ 1
+    glm::vec4 q;  // ì œì•½ ë°©í–¥ 2
+    glm::vec4 z;  // ì œì•½ëœ ë°©í–¥ìœ¼ë¡œ ê°•ì œí•  ì†ë„ ë³€í™”ëŸ‰
+    glm::vec4 y;  // ìœ„ì¹˜ ë³´ì • ë²¡í„° (ì¶©ëŒ ì‹œ í‘œë©´ ë°–ìœ¼ë¡œ ë°€ì–´ë‚¼ ë²¡í„°)
+};
 
 
 class HelloTriangleApplication {
@@ -483,18 +816,14 @@ private:
 
     VkPipeline computeStretchShearForcePipeline;
     VkPipeline computeBendForcePipeline;
-    //VkPipeline computeVectorBPipeline;
+    VkPipeline computeCollisionPipeline;
     VkPipeline computeVectorB_StretchShearPipeline;
     VkPipeline computeVectorB_BendPipeline;
     VkPipeline computeVectorB_NodesPipeline;
     VkPipeline computeInitCGPipeline;
-    //VkPipeline computeMatrixVectorMultiplyPipeline;
-    //VkPipeline computeMatrixVector_StretchShearPipeline;
-    //VkPipeline computeMatrixVector_BendPipeline;
-    //VkPipeline computeMatrixVector_NodesPipeline;
-    VkPipeline computeMatrixAssembly_StretchShearPipeline; // ¸Å ÇÁ·¹ÀÓ ÃÊ¹İ BCRS Çà·Ä Value¸¦ Á¶¸³ÇÏ´Â ÆÄÀÌÇÁ¶óÀÎ
+    VkPipeline computeMatrixAssembly_StretchShearPipeline; // ë§¤ í”„ë ˆì„ ì´ˆë°˜ BCRS í–‰ë ¬ Valueë¥¼ ì¡°ë¦½í•˜ëŠ” íŒŒì´í”„ë¼ì¸
     VkPipeline computeMatrixAssembly_BendPipeline;
-    VkPipeline computeMatrixVectorBCRSPipeline; // CG ·çÇÁ ³»¿¡¼­ q = Ac¸¦ ´Ü¹ø¿¡ ¼öÇàÇÏ´Â ÆÄÀÌÇÁ¶óÀÎ
+    VkPipeline computeMatrixVectorBCRSPipeline; // CG ë£¨í”„ ë‚´ì—ì„œ q = Acë¥¼ ë‹¨ë²ˆì— ìˆ˜í–‰í•˜ëŠ” íŒŒì´í”„ë¼ì¸
     VkPipeline computeDotProductRRPipeline;
     VkPipeline computeDotProductCQPipeline;
     VkPipeline computeFinalReductPipeline;
@@ -502,6 +831,8 @@ private:
     VkPipeline updateCPipeline;
     VkPipeline computeAlphaPipeline;
     VkPipeline computeBetaPipeline;
+    VkPipeline computeConstraintForcePipeline;
+    VkPipeline computeConstraintUpdatePipeline;
     VkPipeline integratePipeline;
 
     VkDescriptorSetLayout descriptorSetLayout;
@@ -542,6 +873,19 @@ private:
     VkDeviceMemory bcrsColIdxBufferMemory;
     VkBuffer bcrsValBuffer;
     VkDeviceMemory bcrsValBufferMemory;
+    VkBuffer solidVertexBuffer;
+    VkDeviceMemory solidVertexBufferMemory;
+    uint32_t solidVertexCount;
+    VkBuffer constraintBuffer;
+    VkDeviceMemory constraintBufferMemory;
+    VkBuffer BVHBuffer;
+    VkDeviceMemory BVHBufferMemory;
+    VkBuffer solidTriangleBuffer;
+	VkDeviceMemory solidTriangleBufferMemory;
+    VkBuffer constraintForceBuffer;
+    VkDeviceMemory constraintForceBufferMemory;
+    VkBuffer frictionDampingBuffer;
+    VkDeviceMemory frictionDampingBufferMemory;
 
     std::vector<VkBuffer> uniformBuffers;
     std::vector<VkDeviceMemory> uniformBuffersMemory;
@@ -594,6 +938,7 @@ private:
         createFramebuffers();
         createCommandPool();
         createShaderStorageBuffer();
+        createSolidBuffer();
         createIndexBuffer();
         createUniformBuffers();
         createDescriptorPool();
@@ -604,47 +949,71 @@ private:
     }
 
     void mainLoop() {
-        const double targetFrameTime = 1.0 / 50.0;
+        const double targetFrameTime = 1.0 / 120.0;
         double previousTime = glfwGetTime();
         int frameCount = 0;
-
+    
         while (!glfwWindowShouldClose(window)) {
             auto frameStart = std::chrono::high_resolution_clock::now();
-
+    
             glfwPollEvents();
-
+    
             double currentTime = glfwGetTime();
             frameCount++;
-
-            // 1ÃÊ¸¶´Ù FPS °»½Å
+    
+            // 1ì´ˆë§ˆë‹¤ FPS ê°±ì‹ 
             if (currentTime - previousTime >= 1.0) {
-                // Ã¢ Á¦¸ñ ¹®ÀÚ¿­ »ı¼º
+                // ì°½ ì œëª© ë¬¸ìì—´ ìƒì„±
                 std::string title = "FPS: " + std::to_string(frameCount);
-
-                // GLFW Ã¢ Á¦¸ñ ¾÷µ¥ÀÌÆ®
+    
+                // GLFW ì°½ ì œëª© ì—…ë°ì´íŠ¸
                 glfwSetWindowTitle(window, title.c_str());
-
-                // º¯¼ö ÃÊ±âÈ­
+    
+                // ë³€ìˆ˜ ì´ˆê¸°í™”
                 frameCount = 0;
                 previousTime = currentTime;
             }
-
-
+    
+    
             drawFrame();
-
-            // ÇÁ·¹ÀÓ Á¾·á ½Ã°£ ±â·Ï ¹× °æ°ú ½Ã°£ °è»ê
+    
+            //í”„ë ˆì„ ì¢…ë£Œ ì‹œê°„ ê¸°ë¡ ë° ê²½ê³¼ ì‹œê°„ ê³„ì‚°
             auto frameEnd = std::chrono::high_resolution_clock::now();
             std::chrono::duration<double> elapsedTime = frameEnd - frameStart;
             
-            // ¸ñÇ¥ ½Ã°£º¸´Ù »¡¸® ³¡³µ´Ù¸é, ³²Àº ½Ã°£¸¸Å­ ´ë±â (Sleep)
+            // ëª©í‘œ ì‹œê°„ë³´ë‹¤ ë¹ ë¥´ê²Œ ëë‚¬ë‹¤ë©´, ë‚¨ì€ ì‹œê°„ë§Œí¼ ëŒ€ê¸° (Sleep)
             if (elapsedTime.count() < targetFrameTime) {
                 std::chrono::duration<double> sleepTime(targetFrameTime - elapsedTime.count());
                 std::this_thread::sleep_for(sleepTime);
             }
         }
-
+    
         vkDeviceWaitIdle(device);
     }
+
+    //void mainLoop() {
+    //    int frameCount = 0;
+    //    double previousTime = glfwGetTime();
+    //    while (!glfwWindowShouldClose(window)) {
+    //        glfwPollEvents();
+    //        drawFrame();
+    //        double currentTime = glfwGetTime();
+    //        frameCount++;
+    //        // 1ì´ˆë§ˆë‹¤ FPS ê°±ì‹ 
+    //        if (currentTime - previousTime >= 1.0) {
+    //            // ì°½ ì œëª© ë¬¸ìì—´ ìƒì„±
+    //            std::string title = "FPS: " + std::to_string(frameCount);
+    //
+    //            // GLFW ì°½ ì œëª© ì—…ë°ì´íŠ¸
+    //            glfwSetWindowTitle(window, title.c_str());
+    //
+    //            // ë³€ìˆ˜ ì´ˆê¸°í™”
+    //            frameCount = 0;
+    //            previousTime = currentTime;
+    //        }
+    //    }
+    //    vkDeviceWaitIdle(device);
+    //}
 
     void cleanupSwapChain() {
         for (auto framebuffer : swapChainFramebuffers) {
@@ -670,6 +1039,7 @@ private:
         vkDestroyPipeline(device, computeStretchShearForcePipeline, nullptr);
         vkDestroyPipeline(device, computeBendForcePipeline, nullptr);
         //vkDestroyPipeline(device, computeVectorBPipeline, nullptr);
+		vkDestroyPipeline(device, computeCollisionPipeline, nullptr);
 		vkDestroyPipeline(device, computeVectorB_StretchShearPipeline, nullptr);
         vkDestroyPipeline(device, computeVectorB_BendPipeline, nullptr);
         vkDestroyPipeline(device, computeVectorB_NodesPipeline, nullptr);
@@ -688,6 +1058,8 @@ private:
         vkDestroyPipeline(device, updateCPipeline, nullptr);
         vkDestroyPipeline(device, computeAlphaPipeline, nullptr);
         vkDestroyPipeline(device, computeBetaPipeline, nullptr);
+        vkDestroyPipeline(device, computeConstraintForcePipeline, nullptr);
+		vkDestroyPipeline(device, computeConstraintUpdatePipeline, nullptr);
         vkDestroyPipeline(device, integratePipeline, nullptr);
 		vkDestroyPipelineLayout(device, computePipelineLayout, nullptr);
         vkDestroyRenderPass(device, renderPass, nullptr);
@@ -727,6 +1099,18 @@ private:
         vkFreeMemory(device, bcrsColIdxBufferMemory, nullptr);
         vkDestroyBuffer(device, bcrsValBuffer, nullptr);
         vkFreeMemory(device, bcrsValBufferMemory, nullptr);
+        vkDestroyBuffer(device, solidVertexBuffer, nullptr);
+        vkFreeMemory(device, solidVertexBufferMemory, nullptr);
+		vkDestroyBuffer(device, constraintBuffer, nullptr);
+        vkFreeMemory(device, constraintBufferMemory, nullptr);
+		vkDestroyBuffer(device, BVHBuffer, nullptr);
+		vkFreeMemory(device, BVHBufferMemory, nullptr);
+		vkDestroyBuffer(device, solidTriangleBuffer, nullptr);
+		vkFreeMemory(device, solidTriangleBufferMemory, nullptr);
+		vkDestroyBuffer(device, constraintForceBuffer, nullptr);
+		vkFreeMemory(device, constraintForceBufferMemory, nullptr);
+		vkDestroyBuffer(device, frictionDampingBuffer, nullptr);
+		vkFreeMemory(device, frictionDampingBufferMemory, nullptr);
 
         vkDestroyBuffer(device, indexBuffer, nullptr);
         vkFreeMemory(device, indexBufferMemory, nullptr);
@@ -772,7 +1156,7 @@ private:
 
         createSwapChain();
         createImageViews();
-        // ·»´õÆĞ½º³ª ÆÄÀÌÇÁ¶óÀÎ Àç»ı¼º Àü¿¡ È£Ãâ
+        // ë Œë”íŒ¨ìŠ¤ë‚˜ íŒŒì´í”„ë¼ì¸ ì¬ìƒì„± ì „ì— í˜¸ì¶œ
         createDepthResources();
         createFramebuffers();
     }
@@ -1003,7 +1387,7 @@ private:
         colorAttachmentRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
         VkAttachmentDescription depthAttachment{};
-        depthAttachment.format = VK_FORMAT_D32_SFLOAT; // ±íÀÌ ¹öÆÛ Æ÷¸Ë (Áö¿ø ¿©ºÎ Ã¼Å© ÇÔ¼ö ±¸Çö ÇÊ¿ä)
+        depthAttachment.format = VK_FORMAT_D32_SFLOAT; // ê¹Šì´ ë²„í¼ í¬ë§· (ì§€ì› ì—¬ë¶€ ì²´í¬ í•¨ìˆ˜ êµ¬í˜„ í•„ìš”)
         depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
         depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
         depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -1013,7 +1397,7 @@ private:
         depthAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         VkAttachmentReference depthAttachmentRef{};
-        depthAttachmentRef.attachment = 1; // Color°¡ 0¹øÀÌ¹Ç·Î Depth´Â 1¹ø
+        depthAttachmentRef.attachment = 1; // Colorê°€ 0ë²ˆì´ë¯€ë¡œ DepthëŠ” 1ë²ˆ
         depthAttachmentRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         VkSubpassDescription subpass{};
@@ -1063,7 +1447,7 @@ private:
         }
     }
     void createComputePipeline() {
-        // Push Constant ¼³Á¤ (dt Àü´Ş¿ë)
+        // Push Constant ì„¤ì • (dt ì „ë‹¬ìš©)
         VkPushConstantRange pushConstantRange{};
         pushConstantRange.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         pushConstantRange.offset = 0;
@@ -1101,16 +1485,13 @@ private:
             vkDestroyShaderModule(device, shaderModule, nullptr);
             };
 
-        //createPipeline("shaders/ComputeForce.comp.spv", computeForcePipeline);
         createPipeline("shaders/ComputeStretchShearForce.comp.spv", computeStretchShearForcePipeline);
         createPipeline("shaders/ComputeBendForce.comp.spv", computeBendForcePipeline);
+		createPipeline("shaders/ComputeCollision.comp.spv", computeCollisionPipeline);
         createPipeline("shaders/ComputeVectorB_StretchShear.comp.spv", computeVectorB_StretchShearPipeline);
         createPipeline("shaders/ComputeVectorB_Bend.comp.spv", computeVectorB_BendPipeline);
         createPipeline("shaders/ComputeVectorB_Nodes.comp.spv", computeVectorB_NodesPipeline);
         createPipeline("shaders/ComputeInitCG.comp.spv", computeInitCGPipeline);
-        //createPipeline("shaders/ComputeMatrixVector_StretchShear.comp.spv", computeMatrixVector_StretchShearPipeline);
-        //createPipeline("shaders/ComputeMatrixVector_Bend.comp.spv", computeMatrixVector_BendPipeline);
-        //createPipeline("shaders/ComputeMatrixVector_Nodes.comp.spv", computeMatrixVector_NodesPipeline);
         createPipeline("shaders/ComputeMatrixAssembly_StretchShear.comp.spv", computeMatrixAssembly_StretchShearPipeline);
         createPipeline("shaders/ComputeMatrixAssembly_Bend.comp.spv", computeMatrixAssembly_BendPipeline);
         createPipeline("shaders/ComputeMatrixVector_BCRS.comp.spv", computeMatrixVectorBCRSPipeline);
@@ -1118,9 +1499,11 @@ private:
         createPipeline("shaders/ComputeDotProduct_CQ.comp.spv", computeDotProductCQPipeline);
         createPipeline("shaders/ComputeFinalReduct.comp.spv", computeFinalReductPipeline);
         createPipeline("shaders/UpdateXandR.comp.spv", updateXandRPipeline);
-        createPipeline("shaders/UpdateC.comp.spv", updateCPipeline); // (¾Ë°í¸®ÁòÀÇ c¸¦ ¾÷µ¥ÀÌÆ®ÇÏ´Â ¿ªÇÒ)
+        createPipeline("shaders/UpdateC.comp.spv", updateCPipeline); // (ì•Œê³ ë¦¬ì¦˜ì˜ cë¥¼ ì—…ë°ì´íŠ¸í•˜ëŠ” ì—­í• )
         createPipeline("shaders/ComputeAlpha.comp.spv", computeAlphaPipeline);
         createPipeline("shaders/ComputeBeta.comp.spv", computeBetaPipeline);
+		createPipeline("shaders/ComputeConstraintForce.comp.spv", computeConstraintForcePipeline);
+		createPipeline("shaders/ComputeConstraintUpdate.comp.spv", computeConstraintUpdatePipeline);
         createPipeline("shaders/Integrate.comp.spv", integratePipeline);
     }
     void createGraphicsPipeline() {
@@ -1195,12 +1578,12 @@ private:
         colorBlending.blendConstants[2] = 0.0f;
         colorBlending.blendConstants[3] = 0.0f;
 
-        // VkGraphicsPipelineCreateInfo »ı¼º Àü¿¡ ´ÙÀ½ ±¸Á¶Ã¼¸¦ Ãß°¡ÇÕ´Ï´Ù.
+        // VkGraphicsPipelineCreateInfo ìƒì„± ì „ì— ë‹¤ìŒ êµ¬ì¡°ì²´ë¥¼ ì¶”ê°€í•©ë‹ˆë‹¤.
         VkPipelineDepthStencilStateCreateInfo depthStencil{};
         depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-        depthStencil.depthTestEnable = VK_TRUE;       // ±íÀÌ Å×½ºÆ® È°¼ºÈ­
-        depthStencil.depthWriteEnable = VK_TRUE;      // ±íÀÌ ¹öÆÛ ¾²±â È°¼ºÈ­
-        depthStencil.depthCompareOp = VK_COMPARE_OP_LESS; // ´õ ÀÛÀº Z°ª(´õ °¡±î¿î °ª)ÀÏ ¶§ Åë°ú
+        depthStencil.depthTestEnable = VK_TRUE;       // ê¹Šì´ í…ŒìŠ¤íŠ¸ í™œì„±í™”
+        depthStencil.depthWriteEnable = VK_TRUE;      // ê¹Šì´ ë²„í¼ ì“°ê¸° í™œì„±í™”
+        depthStencil.depthCompareOp = VK_COMPARE_OP_LESS; // ë” ì‘ì€ Zê°’(ë” ê°€ê¹Œìš´ ê°’)ì¼ ë•Œ í†µê³¼
         depthStencil.depthBoundsTestEnable = VK_FALSE;
         depthStencil.stencilTestEnable = VK_FALSE;
 
@@ -1253,7 +1636,7 @@ private:
         for (size_t i = 0; i < swapChainImageViews.size(); i++) {
             std::array<VkImageView, 2> attachments = {
                 swapChainImageViews[i],
-                depthImageView // »õ·Î »ı¼ºÇÑ ±íÀÌ ÀÌ¹ÌÁö ºä
+                depthImageView // ìƒˆë¡œ ìƒì„±í•œ ê¹Šì´ ì´ë¯¸ì§€ ë·°
             };
 
             VkFramebufferCreateInfo framebufferInfo{};
@@ -1287,14 +1670,14 @@ private:
     void createDepthResources() {
         VkFormat depthFormat = findDepthFormat();
 
-        // 1. ±íÀÌ ÀÌ¹ÌÁö »ı¼º (Å©±â´Â ½º¿ÒÃ¼ÀÎ ÇØ»óµµ¿Í µ¿ÀÏÇÏ°Ô)
+        // 1. ê¹Šì´ ì´ë¯¸ì§€ ìƒì„± (í¬ê¸°ëŠ” ìŠ¤ì™‘ì²´ì¸ í•´ìƒë„ì™€ ë™ì¼í•˜ê²Œ)
         createImage(swapChainExtent.width, swapChainExtent.height, depthFormat,
             VK_IMAGE_TILING_OPTIMAL,
             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
             depthImage, depthImageMemory);
 
-        // 2. ±íÀÌ ÀÌ¹ÌÁö ºä »ı¼º
+        // 2. ê¹Šì´ ì´ë¯¸ì§€ ë·° ìƒì„±
         depthImageView = createImageView(depthImage, depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
     }
 
@@ -1324,7 +1707,7 @@ private:
         VkMemoryAllocateInfo allocInfo{};
         allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
         allocInfo.allocationSize = memRequirements.size;
-        allocInfo.memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties); // ±âÁ¸ ¹öÆÛ »ı¼º ½Ã ¸¸µç ÇÔ¼ö Àç»ç¿ë
+        allocInfo.memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties); // ê¸°ì¡´ ë²„í¼ ìƒì„± ì‹œ ë§Œë“  í•¨ìˆ˜ ì¬ì‚¬ìš©
 
         if (vkAllocateMemory(device, &allocInfo, nullptr, &imageMemory) != VK_SUCCESS) {
             throw std::runtime_error("failed to allocate image memory!");
@@ -1359,7 +1742,7 @@ private:
 
         VkDeviceSize bufferSize = sizeof(ClothNode) * clothNodes.size();
 
-        // 1. ÆÄÆ¼Å¬(Nodes) ÃÊ±â µ¥ÀÌÅÍ ¾÷·Îµå
+        // 1. íŒŒí‹°í´(Nodes) ì´ˆê¸° ë°ì´í„° ì—…ë¡œë“œ
         VkBuffer stagingBuffer;
         VkDeviceMemory stagingBufferMemory;
         createBuffer(
@@ -1381,7 +1764,7 @@ private:
         for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
             createBuffer(
                 bufferSize,
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                 shaderStorageBuffers[i],
                 shaderStorageBuffersMemory[i]
@@ -1391,7 +1774,7 @@ private:
         vkDestroyBuffer(device, stagingBuffer, nullptr);
         vkFreeMemory(device, stagingBufferMemory, nullptr);
 
-        // 2. CG ¿¬»ê¿ë Áß°£ ¹öÆÛµé (GPU Àü¿ë)
+        // 2. CG ì—°ì‚°ìš© ì¤‘ê°„ ë²„í¼ë“¤ (GPU ì „ìš©)
         uint32_t particleCount = static_cast<uint32_t>(nodes.size());
         VkDeviceSize vectorBufferSize = sizeof(glm::vec4) * particleCount;
 
@@ -1411,7 +1794,7 @@ private:
         createBuffer(scalarBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, CGResultBuffer, CGResultBufferMemory);
 		createBuffer(vectorBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, dfv_dfcBuffer, dfv_dfcBufferMemory);
 
-        // 3. Triangle Element ¾÷·Îµå
+        // 3. Triangle Element ì—…ë¡œë“œ
         VkDeviceSize triBufferSize = sizeof(TriangleElement) * triColoring.reorderedElements.size();
         VkBuffer triStagingBuffer;
         VkDeviceMemory triStagingBufferMemory;
@@ -1428,7 +1811,7 @@ private:
         vkDestroyBuffer(device, triStagingBuffer, nullptr);
         vkFreeMemory(device, triStagingBufferMemory, nullptr);
 
-        // 4. Bend Element ¾÷·Îµå
+        // 4. Bend Element ì—…ë¡œë“œ
         VkDeviceSize bendBufferSize = sizeof(DihedralBendElement) * bendColoring.reorderedElements.size();
         VkBuffer bendStagingBuffer;
         VkDeviceMemory bendStagingBufferMemory;
@@ -1445,7 +1828,7 @@ private:
         vkDestroyBuffer(device, bendStagingBuffer, nullptr);
         vkFreeMemory(device, bendStagingBufferMemory, nullptr);
 
-        // 5. BCRS ¸ŞÅ¸µ¥ÀÌÅÍ ¹× °ª ¹öÆÛ ¾÷·Îµå/»ı¼º
+        // 5. BCRS ë©”íƒ€ë°ì´í„° ë° ê°’ ë²„í¼ ì—…ë¡œë“œ/ìƒì„±
         // 5-1. BCRS Row Pointer Buffer (Staging -> Device Local)
         VkDeviceSize rowPtrBufferSize = sizeof(uint32_t) * bcrs.row_ptr.size();
         VkBuffer rowPtrStagingBuffer;
@@ -1481,9 +1864,102 @@ private:
         vkFreeMemory(device, colIdxStagingBufferMemory, nullptr);
 
         // 5-3. BCRS Value Buffer (GPU Only)
-        // Compute Shader¿¡¼­ ¸Å ÇÁ·¹ÀÓ °ªÀ» Assembly ÇÏ¹Ç·Î Staging ºÒÇÊ¿ä
+        // Compute Shaderì—ì„œ ë§¤ í”„ë ˆì„ ê°’ì„ Assembly í•˜ë¯€ë¡œ Staging ë¶ˆí•„ìš”
         VkDeviceSize valBufferSize = sizeof(BCRSBlock) * bcrs.col_idx.size();
         createBuffer(valBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, bcrsValBuffer, bcrsValBufferMemory);
+
+		// 6. Constraint Buffer ìƒì„±
+		// 6-1. Constraint Data Buffer ìƒì„±
+        std::vector<ConstraintData> initialConstraints(particleCount);
+        for (auto& c : initialConstraints) {
+            c.ndof = 3;             // ì™„ì „ ììœ  ìƒíƒœë¡œ ì´ˆê¸°í™”
+            c.p = glm::vec4(0.0f);
+            c.q = glm::vec4(0.0f);
+            c.z = glm::vec4(0.0f);
+            c.y = glm::vec4(0.0f);
+        }
+        VkDeviceSize constraintBufferSize = sizeof(ConstraintData) * particleCount;
+
+        // Staging Bufferë¥¼ í†µí•œ ì•ˆì „í•œ ì´ˆê¸°í™”
+        VkBuffer constraintStagingBuffer;
+        VkDeviceMemory constraintStagingMemory;
+        createBuffer(constraintBufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, constraintStagingBuffer, constraintStagingMemory);
+
+        void* cData;
+        vkMapMemory(device, constraintStagingMemory, 0, constraintBufferSize, 0, &cData);
+        memcpy(cData, initialConstraints.data(), (size_t)constraintBufferSize);
+        vkUnmapMemory(device, constraintStagingMemory);
+
+        createBuffer(constraintBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, constraintBuffer, constraintBufferMemory);
+        copyBuffer(constraintStagingBuffer, constraintBuffer, constraintBufferSize);
+
+        vkDestroyBuffer(device, constraintStagingBuffer, nullptr);
+        vkFreeMemory(device, constraintStagingMemory, nullptr);
+
+        // 6-2. BVH Node Buffer (Staging -> Device Local)
+        VkDeviceSize bvhBufferSize = sizeof(BVHNode) * collisionObject.bvhNodes.size();
+        VkBuffer bvhStagingBuffer;
+        VkDeviceMemory bvhStagingBufferMemory;
+        createBuffer(bvhBufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, bvhStagingBuffer, bvhStagingBufferMemory);
+
+        void* bvhData;
+        vkMapMemory(device, bvhStagingBufferMemory, 0, bvhBufferSize, 0, &bvhData);
+        memcpy(bvhData, collisionObject.bvhNodes.data(), (size_t)bvhBufferSize);
+        vkUnmapMemory(device, bvhStagingBufferMemory);
+
+        createBuffer(bvhBufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, BVHBuffer, BVHBufferMemory);
+        copyBuffer(bvhStagingBuffer, BVHBuffer, bvhBufferSize);
+
+        vkDestroyBuffer(device, bvhStagingBuffer, nullptr);
+        vkFreeMemory(device, bvhStagingBufferMemory, nullptr);
+
+        // 6-3. Solid Triangle Buffer (Staging -> Device Local, ì»´í“¨íŠ¸ ì…°ì´ë” ì „ìš©)
+        VkDeviceSize solidTriBufferSize = sizeof(SolidTriangle) * collisionObject.triangles.size();
+        VkBuffer solidTriStagingBuffer;
+        VkDeviceMemory solidTriStagingBufferMemory;
+        createBuffer(solidTriBufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, solidTriStagingBuffer, solidTriStagingBufferMemory);
+
+        void* solidTriData;
+        vkMapMemory(device, solidTriStagingBufferMemory, 0, solidTriBufferSize, 0, &solidTriData);
+        memcpy(solidTriData, collisionObject.triangles.data(), (size_t)solidTriBufferSize);
+        vkUnmapMemory(device, solidTriStagingBufferMemory);
+
+        createBuffer(solidTriBufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, solidTriangleBuffer, solidTriangleBufferMemory);
+        copyBuffer(solidTriStagingBuffer, solidTriangleBuffer, solidTriBufferSize);
+
+        vkDestroyBuffer(device, solidTriStagingBuffer, nullptr);
+        vkFreeMemory(device, solidTriStagingBufferMemory, nullptr);
+
+		// 6-4. Constraint Force Buffer ìƒì„±
+        VkDeviceSize forceBufferSize = sizeof(glm::vec4) * particleCount;
+        createBuffer(forceBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, constraintForceBuffer, constraintForceBufferMemory);
+
+        // 6-5. Friction Damping Buffer ìƒì„±
+        VkDeviceSize frictionBufferSize = sizeof(float) * particleCount;
+        createBuffer(frictionBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, frictionDampingBuffer, frictionDampingBufferMemory);
+    }
+
+    void createSolidBuffer() {
+        std::vector<ClothNode> solidVerts = collisionObject.getRenderVertices();
+        solidVertexCount = static_cast<uint32_t>(solidVerts.size());
+        VkDeviceSize bufferSize = sizeof(ClothNode) * solidVerts.size();
+
+        // CPUì—ì„œ ì ‘ê·¼ ê°€ëŠ¥í•œ ì„ì‹œ(Staging) ë²„í¼ ìƒì„±
+        VkBuffer stagingBuffer;
+        VkDeviceMemory stagingBufferMemory;
+        createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
+
+        void* data;
+        vkMapMemory(device, stagingBufferMemory, 0, bufferSize, 0, &data);
+        memcpy(data, solidVerts.data(), (size_t)bufferSize);
+        vkUnmapMemory(device, stagingBufferMemory);
+
+        // GPU ì „ìš© ë²„í¼ ìƒì„± ë° ë°ì´í„° ë³µì‚¬
+        createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, solidVertexBuffer, solidVertexBufferMemory);
+        copyBuffer(stagingBuffer, solidVertexBuffer, bufferSize);
+
+        vkDestroyBuffer(device, stagingBuffer, nullptr);
+        vkFreeMemory(device, stagingBufferMemory, nullptr);
     }
 
     void createIndexBuffer() {
@@ -1526,7 +2002,7 @@ private:
         poolSizes[0].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT);
 
         poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        poolSizes[1].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) * 20;
+        poolSizes[1].descriptorCount = static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) * 25;
 
         VkDescriptorPoolCreateInfo poolInfo{};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1577,8 +2053,10 @@ private:
         // 10: IndexBuffer (Topology)
 		// 11: TriangleElementBuffer, 12: DihedralBendElementBuffer, 13: DFVBuffer
 		// 14: BCRS Row Pointer, 15: BCRS Column Index, 16: BCRS Value Buffer
-        std::array<VkDescriptorSetLayoutBinding, 17> layoutBindings{};
-        for (int i = 0; i < 17; i++) {
+		// 17: Constraint Data, 18: BVH Node, 19: Solid Triangle, 20: Constraint Force
+		// 21: Friction Damping Buffer
+        std::array<VkDescriptorSetLayoutBinding, 22> layoutBindings{};
+        for (int i = 0; i < 22; i++) {
             layoutBindings[i].binding = i;
             layoutBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             layoutBindings[i].descriptorCount = 1;
@@ -1612,7 +2090,8 @@ private:
         for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
             // --- 1. Ping-Pong Buffer ---
             VkDescriptorBufferInfo inStateInfo{};
-            inStateInfo.buffer = shaderStorageBuffers[(i + 1) % MAX_FRAMES_IN_FLIGHT]; // Previous frame buffer (Read)
+            //inStateInfo.buffer = shaderStorageBuffers[(i + 1) % MAX_FRAMES_IN_FLIGHT]; // Previous frame buffer (Read)
+            inStateInfo.buffer = shaderStorageBuffers[i]; // i + 1 ì´ ì•„ë‹Œ i ë¡œ ë³€ê²½
             inStateInfo.offset = 0;
             inStateInfo.range = VK_WHOLE_SIZE;
 
@@ -1636,10 +2115,15 @@ private:
 			VkDescriptorBufferInfo dfvInfo{ dfv_dfcBuffer, 0, VK_WHOLE_SIZE };
 			VkDescriptorBufferInfo bcrsRowPtrInfo{ bcrsRowPtrBuffer, 0, VK_WHOLE_SIZE };
 			VkDescriptorBufferInfo bcrsColIdxInfo{ bcrsColIdxBuffer, 0, VK_WHOLE_SIZE };
-			VkDescriptorBufferInfo bcrsValInfo{ bcrsValBuffer, 0, VK_WHOLE_SIZE };
+            VkDescriptorBufferInfo bcrsValInfo{ bcrsValBuffer, 0, VK_WHOLE_SIZE };
+            VkDescriptorBufferInfo constraintInfo{ constraintBuffer, 0, VK_WHOLE_SIZE };
+			VkDescriptorBufferInfo bvhInfo{ BVHBuffer, 0, VK_WHOLE_SIZE };
+			VkDescriptorBufferInfo solidTriangleInfo{ solidTriangleBuffer, 0, VK_WHOLE_SIZE };
+            VkDescriptorBufferInfo constraintForceInfo{ constraintForceBuffer, 0, VK_WHOLE_SIZE };
+			VkDescriptorBufferInfo frictionDampingInfo{ frictionDampingBuffer, 0, VK_WHOLE_SIZE };
 
             // --- 3. WriteDescriptorSet ---
-            std::array<VkWriteDescriptorSet, 17> descriptorWrites{};
+            std::array<VkWriteDescriptorSet, 22> descriptorWrites{};
 
             auto addWrite = [&](uint32_t binding, VkDescriptorBufferInfo* bufferInfo) {
                 descriptorWrites[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1668,6 +2152,11 @@ private:
             addWrite(14, &bcrsRowPtrInfo);
             addWrite(15, &bcrsColIdxInfo);
             addWrite(16, &bcrsValInfo);
+            addWrite(17, &constraintInfo);
+            addWrite(18, &bvhInfo);
+            addWrite(19, &solidTriangleInfo);
+            addWrite(20, &constraintForceInfo);
+			addWrite(21, &frictionDampingInfo);
             vkUpdateDescriptorSets(device, static_cast<uint32_t>(descriptorWrites.size()), descriptorWrites.data(), 0, nullptr);
         }
     }
@@ -1785,191 +2274,245 @@ private:
 
             vkCmdPipelineBarrier(
                 commandBuffer,
-                VK_PIPELINE_STAGE_TRANSFER_BIT,        // Ãâ¹ß: Transfer ´Ü°è
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,  // µµÂø: Compute ´Ü°è
+                VK_PIPELINE_STAGE_TRANSFER_BIT,        // ì¶œë°œ: Transfer ë‹¨ê³„
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,  // ë„ì°©: Compute ë‹¨ê³„
                 0, 0, nullptr, 1, &barrier, 0, nullptr
             );
             };
 
+        // ---------------------------------------------------------
+        // [ì¶”ê°€ë¨] 0. ì„œë¸Œ ìŠ¤í… ì‹œì‘ ì „, ì´ì „ í”„ë ˆì„ì˜ ë¬¼ë¦¬ ìƒíƒœë¥¼ í˜„ì¬ í”„ë ˆì„ ë²„í¼ë¡œ ë³µì‚¬
+        // ---------------------------------------------------------
+        VkBufferCopy stateCopyRegion{};
+        stateCopyRegion.size = sizeof(ClothNode) * nodes.size();
+        vkCmdCopyBuffer(
+            commandBuffer,
+            shaderStorageBuffers[(currentFrame + 1) % MAX_FRAMES_IN_FLIGHT],
+            shaderStorageBuffers[currentFrame],
+            1, &stateCopyRegion
+        );
+
+
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computePipelineLayout,
             0, 1, &computeDescriptorSets[currentFrame], 0, nullptr);
-		MeshPushConstants pc{};
-        pc.dt = 0.02f;
-		static float time = 0.0f;
-		time += pc.dt;
-		pc.u_Time = time;
+		
+        const int SUB_STEPS = 4;        // 1í”„ë ˆì„ì„ 4ë²ˆìœ¼ë¡œ ìª¼ê°œì–´ ì—°ì‚°
+        const float FRAME_DT = 0.02f;   // ê¸°ì¡´ì˜ í”„ë ˆì„ë‹¹ ì‹œê°„
+        static float time = 0.0f;       // ëˆ„ì  ì‹œê°„ ê´€ë¦¬
+        
+        MeshPushConstants pc{};
+        pc.dt = FRAME_DT / (float)SUB_STEPS;
         const uint32_t WORKGROUP_SIZE = 64;
         uint32_t particleCount = static_cast<uint32_t>(nodes.size());
         uint32_t groupCountX = (particleCount + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
         uint32_t triangleCount = static_cast<uint32_t>(indices.size() / 3);
         uint32_t triangleGroupCountX = (triangleCount + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
-        pc.totalElements = particleCount;
-        vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
 
-        auto dispatchColorGroups = [&](const std::vector<ColorGroup>& groups, VkPipeline pipeline) {
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-            for (const auto& group : groups) {
-                pc.groupOffset = group.offset;
-                pc.groupCount = group.count;
-                vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-
-                uint32_t groupDispatchX = (group.count + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
-                vkCmdDispatch(commandBuffer, groupDispatchX, 1, 1);
-                addComputeBarrier();
-            }
-            };
-
-        // ==========================================
-        // 1. ÃÊ±â Èû °è»ê (Calculate f0)
-        // ==========================================
-        vkCmdFillBuffer(commandBuffer, forceBuffer, 0, VK_WHOLE_SIZE, 0);
-        addTransferToComputeBarrier(forceBuffer);
-
-        dispatchColorGroups(triColoring.groups, computeStretchShearForcePipeline);
-        dispatchColorGroups(bendColoring.groups, computeBendForcePipeline);
-
-        // ==========================================
-        // 2. Vector B °è»ê (Calculate b)
-        // ==========================================
-        vkCmdFillBuffer(commandBuffer, dfv_dfcBuffer, 0, VK_WHOLE_SIZE, 0);
-        addTransferToComputeBarrier(dfv_dfcBuffer);
-
-        // Jacobian * v0 ´©Àû
-        dispatchColorGroups(triColoring.groups, computeVectorB_StretchShearPipeline);
-        dispatchColorGroups(bendColoring.groups, computeVectorB_BendPipeline);
-
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeVectorB_NodesPipeline);
-        pc.totalElements = particleCount;
-        vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-        vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-        addComputeBarrier();
-
-        // ==========================================
-		// 3. BCRS Çà·Ä ¾î¼Àºí¸® (Assemble BCRS Matrix)
-        // ==========================================
-        vkCmdFillBuffer(commandBuffer, bcrsValBuffer, 0, VK_WHOLE_SIZE, 0);
-        addTransferToComputeBarrier(bcrsValBuffer);
-
-        dispatchColorGroups(triColoring.groups, computeMatrixAssembly_StretchShearPipeline);
-        dispatchColorGroups(bendColoring.groups, computeMatrixAssembly_BendPipeline);
-
-        // ==========================================
-        // 4. CG ÃÊ±âÈ­ (Init CG)
-        // ==========================================
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeInitCGPipeline);
-        vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-        addComputeBarrier();
-
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
-        vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-        addComputeBarrier();
-
-        // ºÎºĞÇÕ ReductionÀ» À§ÇØ totalElements¸¦ groupCountX·Î ÀÏ½Ã º¯°æ
-        pc.totalElements = groupCountX;
-		pc.targetIndex = 0; // r_dot_r_ild
-        vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeFinalReductPipeline);
-        vkCmdDispatch(commandBuffer, 1, 1, 1);
-        addComputeBarrier();
-
-        // ==========================================
-        // 5. CG Solver ·çÇÁ
-        // ==========================================
-        int cgIterations = 50;
-        for (int i = 0; i < cgIterations; i++) {
-            // 5.1. q = A * c
-            //vkCmdFillBuffer(commandBuffer, dfv_dfcBuffer, 0, VK_WHOLE_SIZE, 0); // df_c ¿ëµµ·Î Àç»ç¿ë
-            //addTransferToComputeBarrier(dfv_dfcBuffer);
-            //
-            //// ÆÄÆ¼Å¬ ¿¬»êÀ» À§ÇØ º¹±¸
-            //pc.totalElements = particleCount;
-            //vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            //dispatchColorGroups(triColoring.groups, computeMatrixVector_StretchShearPipeline);
-            //dispatchColorGroups(bendColoring.groups, computeMatrixVector_BendPipeline);
-            //
-            //vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeMatrixVector_NodesPipeline);
-            //vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-            //addComputeBarrier();
+        for (int step = 0; step < SUB_STEPS; ++step) {
+            pc.u_Time = time + pc.dt * (step + 1);
             pc.totalElements = particleCount;
             vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeMatrixVectorBCRSPipeline);
 
-            // ÆÄÆ¼Å¬ °³¼ö¸¸Å­ ´ÜÀÏ Dispatch
+            auto dispatchColorGroups = [&](const std::vector<ColorGroup>& groups, VkPipeline pipeline) {
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+                for (const auto& group : groups) {
+                    pc.groupOffset = group.offset;
+                    pc.groupCount = group.count;
+                    vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
+
+                    uint32_t groupDispatchX = (group.count + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
+                    vkCmdDispatch(commandBuffer, groupDispatchX, 1, 1);
+                    addComputeBarrier();
+                }
+                };
+
+            // ==========================================
+            // 1. ì´ˆê¸° í˜ ê³„ì‚° (Calculate f0)
+            // ==========================================
+            vkCmdFillBuffer(commandBuffer, forceBuffer, 0, VK_WHOLE_SIZE, 0);
+
+            addTransferToComputeBarrier(forceBuffer);
+
+            dispatchColorGroups(triColoring.groups, computeStretchShearForcePipeline);
+            dispatchColorGroups(bendColoring.groups, computeBendForcePipeline);
+
+
+            // ==========================================
+            // ComputeCollision.comp
+            // ==========================================
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeCollisionPipeline);
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
 
-            // 5.2. c_dot_q °è»ê -> cg.c_dot_q ¿¡ ÀúÀå
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductCQPipeline);
-            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-            addComputeBarrier();
+            // ==========================================
+            // 2. Vector B ê³„ì‚° (Calculate b)
+            // ==========================================
+            vkCmdFillBuffer(commandBuffer, dfv_dfcBuffer, 0, VK_WHOLE_SIZE, 0);
+            addTransferToComputeBarrier(dfv_dfcBuffer);
 
-            pc.totalElements = groupCountX;
-			pc.targetIndex = 1; // c_dot_q
-            vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeFinalReductPipeline);
-            vkCmdDispatch(commandBuffer, 1, 1, 1);
-            addComputeBarrier();
+            // Jacobian * v0 ëˆ„ì 
+            dispatchColorGroups(triColoring.groups, computeVectorB_StretchShearPipeline);
+            dispatchColorGroups(bendColoring.groups, computeVectorB_BendPipeline);
 
-            // 5.3. Alpha °è»ê (´ÜÀÏ ¾²·¹µå: cg.alpha = r_dot_r_old / c_dot_q)
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeAlphaPipeline);
-            vkCmdDispatch(commandBuffer, 1, 1, 1);
-            addComputeBarrier();
-
-            // 5.4. dv ¿Í r ¾÷µ¥ÀÌÆ®
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeVectorB_NodesPipeline);
             pc.totalElements = particleCount;
             vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, updateXandRPipeline);
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
 
-            // 5.5. r_dot_r_new °è»ê
+            // ==========================================
+            // 3. BCRS í–‰ë ¬ ì–´ì…ˆë¸”ë¦¬ (Assemble BCRS Matrix)
+            // ==========================================
+            vkCmdFillBuffer(commandBuffer, bcrsValBuffer, 0, VK_WHOLE_SIZE, 0);
+            addTransferToComputeBarrier(bcrsValBuffer);
+
+            dispatchColorGroups(triColoring.groups, computeMatrixAssembly_StretchShearPipeline);
+            dispatchColorGroups(bendColoring.groups, computeMatrixAssembly_BendPipeline);
+
+            // ==========================================
+            // 4. CG ì´ˆê¸°í™” (Init CG)
+            // ==========================================
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeInitCGPipeline);
+            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+            addComputeBarrier();
+
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
 
+            // ë¶€ë¶„í•© Reductionì„ ìœ„í•´ totalElementsë¥¼ groupCountXë¡œ ì¼ì‹œ ë³€ê²½
             pc.totalElements = groupCountX;
-			pc.targetIndex = 2; // r_dot_r_new
+            pc.targetIndex = 0; // r_dot_r_ild
             vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeFinalReductPipeline);
             vkCmdDispatch(commandBuffer, 1, 1, 1);
             addComputeBarrier();
 
-            // 5.6. Beta °è»ê (´ÜÀÏ ¾²·¹µå: cg.beta = r_dot_r_new / r_dot_r_old; r_dot_r_old = r_dot_r_new)
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeBetaPipeline);
-            vkCmdDispatch(commandBuffer, 1, 1, 1);
-            addComputeBarrier();
+            // ==========================================
+            // 5. CG Solver ë£¨í”„
+            // ==========================================
+            int cgIterations = 15;
+            for (int i = 0; i < cgIterations; i++) {
+                // 5.1. q = A * c
+                pc.totalElements = particleCount;
+                vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeMatrixVectorBCRSPipeline);
 
-            // 5.7. Update c
+                // íŒŒí‹°í´ ê°œìˆ˜ë§Œí¼ ë‹¨ì¼ Dispatch
+                vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+                addComputeBarrier();
+
+                // 5.2. c_dot_q ê³„ì‚° -> cg.c_dot_q ì— ì €ì¥
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductCQPipeline);
+                vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+                addComputeBarrier();
+
+                pc.totalElements = groupCountX;
+                pc.targetIndex = 1; // c_dot_q
+                vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeFinalReductPipeline);
+                vkCmdDispatch(commandBuffer, 1, 1, 1);
+                addComputeBarrier();
+
+                // 5.3. Alpha ê³„ì‚° (ë‹¨ì¼ ì“°ë ˆë“œ: cg.alpha = r_dot_r_old / c_dot_q)
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeAlphaPipeline);
+                vkCmdDispatch(commandBuffer, 1, 1, 1);
+                addComputeBarrier();
+
+                // 5.4. dv ì™€ r ì—…ë°ì´íŠ¸
+                pc.totalElements = particleCount;
+                vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, updateXandRPipeline);
+                vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+                addComputeBarrier();
+
+                // 5.5. r_dot_r_new ê³„ì‚°
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
+                vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+                addComputeBarrier();
+
+                pc.totalElements = groupCountX;
+                pc.targetIndex = 2; // r_dot_r_new
+                vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeFinalReductPipeline);
+                vkCmdDispatch(commandBuffer, 1, 1, 1);
+                addComputeBarrier();
+
+                // 5.6. Beta ê³„ì‚° (ë‹¨ì¼ ì“°ë ˆë“œ: cg.beta = r_dot_r_new / r_dot_r_old; r_dot_r_old = r_dot_r_new)
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeBetaPipeline);
+                vkCmdDispatch(commandBuffer, 1, 1, 1);
+                addComputeBarrier();
+
+                // 5.7. Update c
+                pc.totalElements = particleCount;
+                vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, updateCPipeline);
+                vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+                addComputeBarrier();
+            }
+
+
+            // ==========================================
+            // 5.8. Constraint Force ê³„ì‚°
+            // ==========================================
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeConstraintForcePipeline);
             pc.totalElements = particleCount;
             vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, updateCPipeline);
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
+
+            // ==========================================
+            // Constraint State Update (ì œì•½ ìœ ì§€/í•´ì œ/ë§ˆì°° ê²°ì •)
+            // ==========================================
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeConstraintUpdatePipeline);
+            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+            addComputeBarrier();
+
+
+            // ==========================================
+            // 6. Integration (ìµœì¢… ìœ„ì¹˜ ì—…ë°ì´íŠ¸)
+            // ==========================================
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, integratePipeline);
+            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+
+            // ---------------------------------------------------------
+            // [ì¶”ê°€ë¨] ë‹¤ìŒ ì„œë¸Œ ìŠ¤í…ì„ ìœ„í•œ ë™ê¸°í™” ë² ë¦¬ì–´
+            // ---------------------------------------------------------
+            if (step < SUB_STEPS - 1) {
+                VkBufferMemoryBarrier subStepBarrier{};
+                subStepBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+                subStepBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                subStepBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+                subStepBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                subStepBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                subStepBarrier.buffer = shaderStorageBuffers[currentFrame];
+                subStepBarrier.offset = 0;
+                subStepBarrier.size = VK_WHOLE_SIZE;
+
+                vkCmdPipelineBarrier(
+                    commandBuffer,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    0, 0, nullptr, 1, &subStepBarrier, 0, nullptr
+                );
+            }
         }
-
-        // ==========================================
-        // 6. Integration (ÃÖÁ¾ À§Ä¡ ¾÷µ¥ÀÌÆ®)
-        // ==========================================
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, integratePipeline);
-        vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
-
-
-
+		time += FRAME_DT;
 
         VkBufferMemoryBarrier barrier{};
         barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-        barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;       // Compute¿¡¼­ ¾¸
-        barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT; // Vertex¿¡¼­ ÀĞÀ½
+        barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;       // Computeì—ì„œ ì”€
+        barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT; // Vertexì—ì„œ ì½ìŒ
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.buffer = shaderStorageBuffers[currentFrame];      // ¿ì¸®°¡ ¸¸µç SSBO
+        barrier.buffer = shaderStorageBuffers[currentFrame];      // ìš°ë¦¬ê°€ ë§Œë“  SSBO
         barrier.offset = 0;
         barrier.size = VK_WHOLE_SIZE;
 
         vkCmdPipelineBarrier(
             commandBuffer,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,  // Ãâ¹ßÁö: Compute ´Ü°è
-            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,    // ¸ñÀûÁö: Vertex ÀÔ·Â ´Ü°è
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,  // ì¶œë°œì§€: Compute ë‹¨ê³„
+            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,    // ëª©ì ì§€: Vertex ì…ë ¥ ë‹¨ê³„
             0, 0, nullptr, 1, &barrier, 0, nullptr
         );
 
@@ -1982,7 +2525,7 @@ private:
 
         std::array<VkClearValue, 2> clearValues{};
         clearValues[0].color = { {0.0f, 0.0f, 0.0f, 1.0f} };
-        clearValues[1].depthStencil = { 1.0f, 0 }; // ±íÀÌ¸¦ 1.0(°¡Àå ¸Õ °ª)À¸·Î ÃÊ±âÈ­
+        clearValues[1].depthStencil = { 1.0f, 0 }; // ê¹Šì´ë¥¼ 1.0(ê°€ì¥ ë¨¼ ê°’)ìœ¼ë¡œ ì´ˆê¸°í™”
         renderPassInfo.clearValueCount = static_cast<uint32_t>(clearValues.size());
         renderPassInfo.pClearValues = clearValues.data();
 
@@ -2013,6 +2556,16 @@ private:
         vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &descriptorSets[currentFrame], 0, nullptr);
         vkCmdDrawIndexed(commandBuffer, static_cast<uint32_t>(indices.size()), 1, 0, 0, 0);
+        
+        // ==========================================
+        // ìƒˆë¡œ ì¶”ê°€: ì›ê¸°ë‘¥(Solid) ë Œë”ë§
+        // ==========================================
+        VkBuffer solidBuffers[] = { solidVertexBuffer };
+        vkCmdBindVertexBuffers(commandBuffer, 0, 1, solidBuffers, offsets);
+        // ë‹¤ë©´ì²´ëŠ” Flattened êµ¬ì¡°ì´ë¯€ë¡œ ì¸ë±ìŠ¤ ë²„í¼ ì—†ì´ vkCmdDrawë¥¼ ì§ì ‘ í˜¸ì¶œí•©ë‹ˆë‹¤.
+        vkCmdDraw(commandBuffer, solidVertexCount, 1, 0, 0);
+        
+        
         vkCmdEndRenderPass(commandBuffer);
         if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS) {
             throw std::runtime_error("failed to record command buffer!");
@@ -2033,13 +2586,13 @@ private:
         fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 
-        // Acquire¿ë ¼¼¸¶Æ÷¾î¿Í Fence »ı¼º
+        // Acquireìš© ì„¸ë§ˆí¬ì–´ì™€ Fence ìƒì„±
         for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
             vkCreateSemaphore(device, &semaphoreInfo, nullptr, &imageAvailableSemaphores[i]);
             vkCreateFence(device, &fenceInfo, nullptr, &inFlightFences[i]);
         }
 
-        // RenderFinished¿ë ¼¼¸¶Æ÷¾î »ı¼º (ÀÌ¹ÌÁö´ç 1°³)
+        // RenderFinishedìš© ì„¸ë§ˆí¬ì–´ ìƒì„± (ì´ë¯¸ì§€ë‹¹ 1ê°œ)
         for (size_t i = 0; i < imageCount; i++) {
             vkCreateSemaphore(device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]);
         }

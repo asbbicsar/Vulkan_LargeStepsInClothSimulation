@@ -1,6 +1,16 @@
 #version 450
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float _padding[3];
+};
+
+layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
 layout(std430, binding = 4) buffer DeltaV { vec4 dv[]; };
 layout(std430, binding = 5) buffer Residual { vec4 r[]; };
 layout(std430, binding = 6) readonly buffer SearchDir { vec4 c[]; };
@@ -14,15 +24,33 @@ layout(std430, binding = 9) readonly buffer CGResultBuffer {
     float padding[3];
 } cg;
 
-const uint WIDTH = 50;
-const uint HEIGHT = 50;
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time; 
+    uint totalElements;
+    uint targetIndex;
+    uint groupOffset;
+    uint groupCount;
+} pc;
 
 void main() {
     uint index = gl_GlobalInvocationID.x;
-    if (index >= WIDTH * HEIGHT) return;
+    if (index >= pc.totalElements) return;
+    
+    if (nodesIn[index].isFixed > 0.5) {
+        dv[index] = vec4(0.0);
+        r[index]  = vec4(0.0);
+        return;
+    }
+
+    // [추가된 안전장치] 분모가 0이 되어 발생한 NaN/Inf 필터링
+    float safe_alpha = cg.alpha;
+    if (isnan(safe_alpha) || isinf(safe_alpha) || abs(cg.c_dot_q) < 1e-20) {
+        safe_alpha = 0.0;
+    }
 
     // dv_{k+1} = dv_k + alpha * c_k
-    dv[index].xyz += cg.alpha * c[index].xyz;
+    dv[index].xyz += safe_alpha * c[index].xyz;
     // r_{k+1} = r_k - alpha * q_k
-    r[index].xyz -= cg.alpha * q[index].xyz;
+    r[index].xyz -= safe_alpha * q[index].xyz;
 }

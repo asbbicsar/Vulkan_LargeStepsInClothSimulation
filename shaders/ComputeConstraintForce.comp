@@ -1,0 +1,92 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float u;
+    float v;
+    float _padding;
+};
+
+// C++ 측의 BCRSBlock 구조체와 동일한 메모리 레이아웃[cite: 1]
+struct BCRSBlock {
+    float m[9];
+    float padding[3]; // 16바이트 정렬을 위한 패딩
+};
+
+// 필요한 버퍼들 바인딩
+layout(binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
+layout(binding = 3) readonly buffer VectorB { vec4 bBuffer[]; };
+layout(binding = 4) readonly buffer DeltaV { vec4 dvBuffer[]; };
+
+layout(binding = 14) readonly buffer RowPtr { uint rowPtr[]; };
+layout(binding = 15) readonly buffer ColIdx { uint colIdx[]; };
+layout(binding = 16) readonly buffer BCRSVal { BCRSBlock bcrsVal[]; };
+
+// 결과를 저장할 새로운 버퍼
+layout(binding = 20) writeonly buffer ConstraintForce { vec4 constraintForce[]; };
+layout(binding = 21) readonly buffer FrictionDamping { float frictionDamping[]; };
+
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time;
+    uint totalElements;
+    uint targetIndex;
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+// 1차원 float 배열 9개를 mat3로 변환 (Column-major 가정)
+mat3 getMat3(BCRSBlock block) {
+    return mat3(
+        block.m[0], block.m[1], block.m[2],
+        block.m[3], block.m[4], block.m[5],
+        block.m[6], block.m[7], block.m[8]
+    );
+}
+
+const float particleMass = 0.0001;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= pc.totalElements) return;
+
+    if (nodesIn[index].isFixed > 0.5) {
+        constraintForce[index] = vec4(0.0);
+        return;
+    }
+
+    // 현재 입자(Row)에 해당하는 BCRS 데이터의 시작과 끝 인덱스[cite: 1]
+    uint start = rowPtr[index];
+    uint end = rowPtr[index + 1];
+
+    vec3 sum = vec3(0.0); // 변수명 변경 (Av -> sum)
+
+    // A * deltaV 행렬-벡터 곱셈 수행
+    for (uint i = start; i < end; i++) {
+        uint col = colIdx[i];
+        mat3 A_block = getMat3(bcrsVal[i]);
+        sum += A_block * dvBuffer[col].xyz;
+    }
+
+    float c_ = frictionDamping[index];
+    float effectiveMass = particleMass + (pc.dt * c_);
+
+    //vec3 mass_term = particleMass * dvBuffer[index].xyz;
+    vec3 mass_term = effectiveMass * dvBuffer[index].xyz;
+    vec3 A_dv = mass_term - sum;
+    
+    vec3 b = bBuffer[index].xyz;
+    
+    // e = A * deltaV - b 연산[cite: 3]
+    vec3 e = A_dv - b;
+    vec3 f = e / pc.dt; // 제약력 계산 (Force = e / dt)
+
+    // 연산된 오차 벡터 e를 제약력 버퍼에 저장[cite: 3]
+    constraintForce[index] = vec4(f, 0.0);
+}

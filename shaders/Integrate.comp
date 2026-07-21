@@ -11,20 +11,19 @@ struct ClothNode {
     float _padding[3];
 };
 
-// Binding 0: 이전 프레임 파티클 상태
-layout(std430, binding = 0) readonly buffer InputNodes {
-    ClothNode nodesIn[];
+struct ConstraintData {
+    int ndof;
+    int _padding[3];
+    vec4 p;
+    vec4 q;
+    vec4 z;
+    vec4 y;
 };
 
-// Binding 1: 다음 프레임 파티클 상태 (핑퐁)
-layout(std430, binding = 1) writeonly buffer OutputNodes {
-    ClothNode nodesOut[];
-};
-
-// Binding 4: CG Solver가 완성해둔 속도 변화량 dv
-layout(std430, binding = 4) readonly buffer DeltaV {
-    vec4 dv[];
-};
+layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
+layout(std430, binding = 1) writeonly buffer OutputNodes { ClothNode nodesOut[]; };
+layout(std430, binding = 4) readonly buffer DeltaV { vec4 dv[]; };
+layout(std430, binding = 17) readonly buffer ConstraintBuffer { ConstraintData constraints[]; };
 
 layout(push_constant) uniform PushConstants {
     float dt;
@@ -45,10 +44,10 @@ void main() {
     ClothNode current = nodesIn[index];
     
     if (current.isFixed < 0.5) {
-        // CG Solver가 구한 dv를 더해 최종 속도 도출
+        vec3 y = constraints[index].y.xyz;
         current.vel.xyz += dv[index].xyz;
-        // 새로운 속도를 바탕으로 위치 적분
         current.pos.xyz += current.vel.xyz * pc.dt;
+        current.pos.xyz += y;
     }
 
     // 결과를 Output 버퍼(Binding 1)에 기록

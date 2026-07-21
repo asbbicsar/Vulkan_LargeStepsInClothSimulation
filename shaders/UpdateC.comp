@@ -9,9 +9,17 @@ struct ClothNode {
     float isFixed;
     float _padding[3];
 };
-layout(std430, binding = 0) readonly buffer InputNodes {
-    ClothNode nodesIn[];
+
+struct ConstraintData {
+    int ndof;        // 자유도 (3=자유, 2=표면 미끄러짐, 1=선 미끄러짐, 0=완전 고정)
+    int _padding[3]; // 16바이트 정렬을 위한 패딩
+    vec4 p;          // 제약 방향 1 (주로 표면의 법선 벡터)
+    vec4 q;          // 제약 방향 2 (접선 벡터 등)
+    vec4 z;          // 강제할 속도 변화량
+    vec4 y;          // 위치 보정 벡터
 };
+
+layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
 layout(std430, binding = 5) readonly buffer Residual { vec4 r[]; };
 layout(std430, binding = 6) buffer SearchDir { vec4 c[]; };
 layout(std430, binding = 9) readonly buffer CGResultBuffer {
@@ -22,17 +30,46 @@ layout(std430, binding = 9) readonly buffer CGResultBuffer {
     float beta;
     float padding[3];
 } cg;
+layout(binding = 17) buffer ConstraintBuffer { ConstraintData constraints[]; };
 
-const uint WIDTH = 50;
-const uint HEIGHT = 50;
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time; 
+    uint totalElements;
+    uint targetIndex;
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+vec3 filterVector(vec3 a, int ndof, vec3 p, vec3 q) {
+    if (ndof == 3) return a;
+    if (ndof == 2) return a - dot(a, p) * p;
+    if (ndof == 1) return a - dot(a, p) * p - dot(a, q) * q;
+    return vec3(0.0); // ndof == 0
+}
 
 void main() {
     uint index = gl_GlobalInvocationID.x;
-    if (index >= WIDTH * HEIGHT) return;
+    if (index >= pc.totalElements) return;
 
-    float filterVal = 1.0 - nodesIn[index].isFixed;
+    if (nodesIn[index].isFixed > 0.5) {
+        c[index] = vec4(0.0);
+        return;
+    }
+    
+    vec3 r_vec = r[index].xyz;
+    vec3 c_prev = c[index].xyz;
+    
+    float safe_beta = cg.beta;
+    if (isnan(safe_beta) || isinf(safe_beta) || abs(cg.r_dot_r_old) < 1e-20) {
+        safe_beta = 0.0;
+    }
 
     // c_{k+1} = r_{k+1} + beta * c_k
-    vec3 updated_c = r[index].xyz + cg.beta * c[index].xyz;
-    c[index].xyz = updated_c * filterVal;
+    vec3 updated_c = r_vec + safe_beta * c_prev;
+
+    ConstraintData c_data = constraints[index];
+    updated_c = filterVector(updated_c, c_data.ndof, c_data.p.xyz, c_data.q.xyz);
+
+    c[index] = vec4(updated_c, 0.0);
 }

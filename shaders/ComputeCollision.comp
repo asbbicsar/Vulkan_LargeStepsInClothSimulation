@@ -1,0 +1,272 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+// C++ 구조체와 동일한 메모리 레이아웃
+struct ClothNode {
+    vec4 pos;
+    vec4 color;
+    vec4 vel;
+    vec4 normal;
+    float isFixed;
+    float u;
+    float v;
+    float _padding;
+};
+
+struct ConstraintData {
+    int ndof;        // 자유도 (3=자유, 2=표면 미끄러짐, 1=선 미끄러짐, 0=완전 고정)
+    int _padding[3]; // 16바이트 정렬을 위한 패딩
+    vec4 p;          // 제약 방향 1 (주로 표면의 법선 벡터)
+    vec4 q;          // 제약 방향 2 (접선 벡터 등)
+    vec4 z;          // 강제할 속도 변화량
+    vec4 y;          // 위치 보정 벡터
+};
+
+struct SolidTriangle {
+    vec4 v0;
+    vec4 v1;
+    vec4 v2;
+    vec4 normal;
+};
+
+struct BVHNode {
+    vec4 aabbMin;
+    vec4 aabbMax;
+    int leftChild;
+    int rightChild;
+    int triangleIndex;
+    int padding;
+};
+
+// Descriptor Bindings
+layout(binding = 0) buffer Nodes { ClothNode nodes[]; };
+layout(binding = 1) buffer OutputNodes { ClothNode nodesOut[]; };
+layout(std430, binding = 2) writeonly buffer ForceBuffer { vec4 f0[]; };
+layout(binding = 17) buffer ConstraintBuffer { ConstraintData constraints[]; };
+layout(binding = 18) readonly buffer BVH { BVHNode bvh[]; };
+layout(binding = 19) readonly buffer SolidTris { SolidTriangle tris[]; };
+layout(binding = 20) readonly buffer ConstraintForce { vec4 prevConstraintForce[]; };
+layout(binding = 21) writeonly buffer FrictionDamping { float frictionDamping[]; };
+
+layout(push_constant) uniform PushConstants {
+    float dt;
+    float u_Time;
+    uint totalElements;
+    uint targetIndex;
+    uint groupOffset;
+    uint groupCount;
+} pc;
+
+// AABB 교차 검사
+bool intersectAABB(vec3 p, vec3 aabbMin, vec3 aabbMax, float radius) {
+    return (p.x + radius >= aabbMin.x && p.x - radius <= aabbMax.x &&
+            p.y + radius >= aabbMin.y && p.y - radius <= aabbMax.y &&
+            p.z + radius >= aabbMin.z && p.z - radius <= aabbMax.z);
+}
+
+// 점과 삼각형의 최단 거리 및 투영점 계산 함수
+vec3 closestPointOnTriangle(vec3 p, vec3 a, vec3 b, vec3 c) {
+    vec3 ab = b - a;
+    vec3 ac = c - a;
+    vec3 ap = p - a;
+    
+    float d1 = dot(ab, ap);
+    float d2 = dot(ac, ap);
+    if (d1 <= 0.0f && d2 <= 0.0f) return a;
+    
+    vec3 bp = p - b;
+    float d3 = dot(ab, bp);
+    float d4 = dot(ac, bp);
+    if (d3 >= 0.0f && d4 <= d3) return b;
+    
+    float vc = d1*d4 - d3*d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+        float v = d1 / (d1 - d3);
+        return a + v * ab;
+    }
+    
+    vec3 cp = p - c;
+    float d5 = dot(ab, cp);
+    float d6 = dot(ac, cp);
+    if (d6 >= 0.0f && d5 <= d6) return c;
+    
+    float vb = d5*d2 - d1*d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+        float w = d2 / (d2 - d6);
+        return a + w * ac;
+    }
+    
+    float va = d3*d6 - d5*d4;
+    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+        float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return b + w * (c - b);
+    }
+    
+    float denom = 1.0f / (va + vb + vc);
+    float v = vb * denom;
+    float w = vc * denom;
+    return a + ab * v + ac * w;
+}
+
+const float particleMass = 0.0001;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= pc.totalElements) return;
+
+    if (nodes[index].isFixed > 0.5f) {
+        constraints[index].ndof = 0;
+        constraints[index].p = vec4(0.0);
+        constraints[index].q = vec4(0.0);
+        constraints[index].z = vec4(0.0);
+        constraints[index].y = vec4(0.0);
+        return;
+    }
+
+    vec3 p = nodes[index].pos.xyz;
+    vec3 v = nodes[index].vel.xyz;
+    float particleRadius = 0.02f;
+    
+    // 이전 프레임의 제약 상태(Ghost Constraint) 완전 초기화
+    int currentNdof = constraints[index].ndof;
+    vec3 previous_z = constraints[index].z.xyz;
+    constraints[index].z = vec4(0.0);
+    constraints[index].y = vec4(0.0);
+
+    // 비재귀적 BVH 순회용 스택
+    int stack[32];
+    int ptr = 0;
+    stack[ptr++] = 0;
+
+    vec3 correction = vec3(0.0);
+    vec3 collisionNormal = vec3(0.0);
+    bool collided = false;
+    float maxPenetration = 0.0;
+
+    while (ptr > 0 && ptr < 32) {
+        int nodeIdx = stack[--ptr];
+        BVHNode node = bvh[nodeIdx];
+
+        if (intersectAABB(p, node.aabbMin.xyz, node.aabbMax.xyz, particleRadius)) {
+            if (node.leftChild == -1 && node.rightChild == -1) {
+                SolidTriangle tri = tris[node.triangleIndex];
+                vec3 closest = closestPointOnTriangle(p, tri.v0.xyz, tri.v1.xyz, tri.v2.xyz);
+                vec3 dir = p - closest;
+                float dist = length(dir);
+                
+                float alignment = dot(dir, tri.normal.xyz);
+                float penetration = 0.0;
+
+                // 1. 입자가 표면 바깥쪽(법선과 같은 방향)에 있는 경우
+                if (alignment > 0.0f) {
+                    if (dist < particleRadius) {
+                        // 옷감 두께 반경 안으로 들어오면 충돌 시작
+                        penetration = particleRadius - dist; 
+                    }
+                } 
+                // 2. 입자가 이미 표면 안쪽(법선 반대 방향)으로 뚫고 들어간 경우
+                else {
+                    // 중심이 이미 표면 아래에 있으므로 반경에 깊이를 더함
+                    penetration = particleRadius + dist; 
+                }
+
+                if (penetration > 0.0f && penetration > maxPenetration) {
+                    maxPenetration = penetration;
+                    correction = tri.normal.xyz * penetration;
+                    collisionNormal = tri.normal.xyz;
+                    collided = true;
+                }
+            } else {
+                if (node.leftChild != -1) stack[ptr++] = node.leftChild;
+                if (node.rightChild != -1) stack[ptr++] = node.rightChild;
+            }
+        }
+    }
+
+    // 논문에 명시된 최초 접촉 시 마찰 및 제약 처리
+    if (collided) {
+        float v_dot_n = dot(v, collisionNormal);
+        vec3 prevForce = prevConstraintForce[index].xyz;
+        float prevNormalForce = dot(prevForce, collisionNormal);
+
+        float epsilon = 1.0e-2;
+        if (prevNormalForce < -epsilon && v_dot_n > -0.001) {
+            constraints[index].ndof = 3;
+            constraints[index].p = vec4(0.0);
+            constraints[index].q = vec4(0.0);
+            constraints[index].z = vec4(0.0);
+            constraints[index].y = vec4(0.0);
+            return; // 제약을 씌우지 않고 자연스럽게 놔줌
+        }
+
+        vec3 v_tangent = v - v_dot_n * collisionNormal;
+        
+        // 접선 속도 임계값 (상황에 맞게 튜닝 필요)
+        //float slipThreshold = 0.0001;
+        float slipThreshold = 0.02;
+
+        constraints[index].p = vec4(collisionNormal, 0.0);
+        constraints[index].y = vec4(correction, 0.0);
+
+        // 이전 답변에서 저장해둔 상태 변수 활용
+        if (currentNdof == 3) {
+            if (length(v_tangent) < slipThreshold) {
+                constraints[index].ndof = 0;
+                constraints[index].z = vec4(-v, 0.0); 
+                //nodesOut[index].color = vec4(0.0, 0.0, 1.0, 1.0); // 고정 상태를 시각적으로 표시
+            } else {
+                constraints[index].ndof = 2;
+                constraints[index].z = vec4(-collisionNormal * v_dot_n, 0.0);
+            }
+        } else {
+            // [2] 이미 표면에 안착해 있는 상태 (Resting Contact)
+
+            constraints[index].ndof = currentNdof;
+
+            if (currentNdof == 0) {
+                // 계속 고정되어 있어야 하므로 목표 속도 역산
+                constraints[index].z = vec4(-v, 0.0);
+                frictionDamping[index] = 0.0;
+                // constraints[index].z = vec4(0.0);
+            } else if (currentNdof == 2) {
+                // 계속 미끄러지는 상태이므로 법선 방향 속도만 상쇄
+                constraints[index].z = vec4(-collisionNormal * v_dot_n, 0.0);
+
+                vec3 prevForce = prevConstraintForce[index].xyz;
+                float normalForceMag = max(0.0, dot(prevForce, collisionNormal));
+
+                float mu_k = 0.5; // 운동 마찰 계수
+                float v_mag = length(v_tangent);
+
+                float c = 0.0;
+                if (v_mag > 0.0001) {
+                    c = (mu_k * normalForceMag) / v_mag;
+                    vec3 explicitFrictionForce = -c * v_tangent; // 크기는 mu_k * N 과 동일함
+                    f0[index].xyz += explicitFrictionForce;
+                }
+
+                frictionDamping[index] = c;
+
+                //float maxFrictionMag = mu_k * normalForceMag;
+//
+                //float requiredForceToStop = (length(v_tangent) * particleMass) / pc.dt;
+//
+                //float actualFrictionMag = min(maxFrictionMag, requiredForceToStop);
+//
+                //if (length(v_tangent) > 0.0001) {
+                //    //vec3 frictionForce = -normalize(v_tangent) * mu_k * normalForceMag;
+                //    vec3 frictionForce = -normalize(v_tangent) * actualFrictionMag;
+                //    f0[index].xyz += frictionForce;
+                //}
+            }
+        }
+    } else {
+        // 충돌이 없으면 자유롭게 날아가도록 설정
+        constraints[index].ndof = 3;
+        constraints[index].p = vec4(0.0);
+        constraints[index].q = vec4(0.0);
+        constraints[index].z = vec4(0.0);
+        constraints[index].y = vec4(0.0);
+    }
+}

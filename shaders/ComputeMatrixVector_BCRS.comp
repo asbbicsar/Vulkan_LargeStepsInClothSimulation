@@ -18,6 +18,15 @@ struct BCRSBlock {
     float padding[3];
 };
 
+struct ConstraintData {
+    int ndof;        // 자유도 (3=자유, 2=표면 미끄러짐, 1=선 미끄러짐, 0=완전 고정)
+    int _padding[3]; // 16바이트 정렬을 위한 패딩
+    vec4 p;          // 제약 방향 1 (주로 표면의 법선 벡터)
+    vec4 q;          // 제약 방향 2 (접선 벡터 등)
+    vec4 z;          // 강제할 속도 변화량
+    vec4 y;          // 위치 보정 벡터
+};
+
 layout(std430, binding = 0) readonly buffer InputNodes { ClothNode nodesIn[]; };
 layout(std430, binding = 6) readonly buffer SearchDir { vec4 c[]; };
 layout(std430, binding = 7) writeonly buffer VectorQ { vec4 q[]; };
@@ -26,6 +35,11 @@ layout(std430, binding = 7) writeonly buffer VectorQ { vec4 q[]; };
 layout(std430, binding = 14) readonly buffer RowPtr { uint row_ptr[]; };
 layout(std430, binding = 15) readonly buffer ColIdx { uint col_idx[]; };
 layout(std430, binding = 16) readonly buffer BCRSVal { BCRSBlock A_val[]; };
+
+// Filtering용 버퍼 바인딩
+layout(binding = 17) buffer ConstraintBuffer { ConstraintData constraints[]; };
+
+layout(binding = 21) readonly buffer FrictionDamping { float frictionDamping[]; };
 
 layout(push_constant) uniform PushConstants {
     float dt;
@@ -37,6 +51,14 @@ layout(push_constant) uniform PushConstants {
 } pc;
 
 const float particleMass = 0.0001; 
+
+vec3 filterVector(vec3 a, int ndof, vec3 p, vec3 q) {
+    if (ndof == 3) return a;
+    if (ndof == 2) return a - dot(a, p) * p;
+    if (ndof == 1) return a - dot(a, p) * p - dot(a, q) * q;
+    return vec3(0.0); // ndof == 0
+}
+
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
@@ -64,7 +86,17 @@ void main() {
         sum += A_ij * c[j].xyz;
     }
 
+    float c_ = frictionDamping[i];
+    float effectiveMass = particleMass + (pc.dt * c_);
+
     // 최종 q 계산: M * c - A * c
-    vec3 mass_term = particleMass * c[i].xyz;
-    q[i] = vec4(mass_term - sum, 0.0);
+    //vec3 mass_term = particleMass * c[i].xyz;
+    vec3 mass_term = effectiveMass * c[i].xyz;
+    vec3 q_val = mass_term - sum;
+
+    // 4. [추가된 부분] 필터링 적용 (Projection)
+    ConstraintData c_data = constraints[i];
+    q_val = filterVector(q_val, c_data.ndof, c_data.p.xyz, c_data.q.xyz);
+
+    q[i] = vec4(q_val, 0.0);
 }
