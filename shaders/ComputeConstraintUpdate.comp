@@ -73,7 +73,7 @@ void main() {
     // 2. 마찰 상태 전환 (Static to Kinetic Friction) 검사
     // 입자가 표면에 완전히 고정(정지 마찰, ndof == 0)되어 있는 경우에만 검사합니다[cite: 3].
     if (constraints[index].ndof == 0) {
-        float mu_s = 0.7; // 정지 마찰 계수
+        float mu_s = 0.5; // 정지 마찰 계수
 
         vec3 normalForce = normalForceMag * p;
         vec3 tangentForce = e - normalForce; // 접선 방향으로 작용하는 힘[cite: 3]

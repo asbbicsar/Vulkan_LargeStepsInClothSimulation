@@ -214,7 +214,6 @@ void main() {
             if (length(v_tangent) < slipThreshold) {
                 constraints[index].ndof = 0;
                 constraints[index].z = vec4(-v, 0.0); 
-                //nodesOut[index].color = vec4(0.0, 0.0, 1.0, 1.0); // 고정 상태를 시각적으로 표시
             } else {
                 constraints[index].ndof = 2;
                 constraints[index].z = vec4(-collisionNormal * v_dot_n, 0.0);
@@ -236,7 +235,7 @@ void main() {
                 vec3 prevForce = prevConstraintForce[index].xyz;
                 float normalForceMag = max(0.0, dot(prevForce, collisionNormal));
 
-                float mu_k = 0.5; // 운동 마찰 계수
+                float mu_k = 0.3; // 운동 마찰 계수
                 float v_mag = length(v_tangent);
 
                 float c = 0.0;
@@ -247,18 +246,6 @@ void main() {
                 }
 
                 frictionDamping[index] = c;
-
-                //float maxFrictionMag = mu_k * normalForceMag;
-//
-                //float requiredForceToStop = (length(v_tangent) * particleMass) / pc.dt;
-//
-                //float actualFrictionMag = min(maxFrictionMag, requiredForceToStop);
-//
-                //if (length(v_tangent) > 0.0001) {
-                //    //vec3 frictionForce = -normalize(v_tangent) * mu_k * normalForceMag;
-                //    vec3 frictionForce = -normalize(v_tangent) * actualFrictionMag;
-                //    f0[index].xyz += frictionForce;
-                //}
             }
         }
     } else {
