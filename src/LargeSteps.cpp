@@ -399,7 +399,8 @@ static std::vector<ClothNode> generateClothNodes(uint32_t width, uint32_t height
 
             float posX = x * spacing - (width * spacing) / 2.0f;
             float posY = 0.6f;
-            float posZ = -(y * spacing - (height * spacing) / 2.0f) + 0.5f;
+            //float posZ = -(y * spacing - (height * spacing) / 2.0f) + 0.5f;
+            float posZ = -(y * spacing - (height * spacing) / 2.0f) + 0.0f;
             node.pos = glm::vec4(posX, posY, posZ, 0.0f);
 
             node.vel = glm::vec4(0.0f);
@@ -409,8 +410,8 @@ static std::vector<ClothNode> generateClothNodes(uint32_t width, uint32_t height
 
             node.normal = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
 
-            node.isFixed = (y == height - 1) && (x == 0 || x == width - 1) ? 1.0f : 0.0f;
-            //node.isFixed = 0.0f;
+            //node.isFixed = (y == height - 1) && (x == 0 || x == width - 1) ? 1.0f : 0.0f;
+            node.isFixed = 0.0f;
 
             node.u = static_cast<float>(x) / static_cast<float>(width > 1 ? width - 1 : 1);
             node.v = static_cast<float>(y) / static_cast<float>(height > 1 ? height - 1 : 1);
@@ -451,6 +452,11 @@ struct SolidTriangle {
     alignas(16) glm::vec4 v1;     // 두 번째 꼭짓점 좌표
     alignas(16) glm::vec4 v2;     // 세 번째 꼭짓점 좌표
     alignas(16) glm::vec4 normal; // 삼각형 면의 법선 벡터 (두께 및 안팎 판정용)
+    
+	// 정점별 Angle-Weighted Pseudonormals
+    alignas(16) glm::vec4 n0;
+	alignas(16) glm::vec4 n1;
+    alignas(16) glm::vec4 n2;
 };
 
 // BVH 트리 노드 (GPU 구조체)
@@ -469,8 +475,17 @@ public:
     std::vector<SolidTriangle> triangles;
     std::vector<BVHNode> bvhNodes;
 
+    struct Vec3Comparator {
+        bool operator()(const glm::vec3& a, const glm::vec3& b) const {
+            const float EPSILON = 1e-5f;
+            if (std::abs(a.x - b.x) > EPSILON) return a.x < b.x;
+            if (std::abs(a.y - b.y) > EPSILON) return a.y < b.y;
+            return a.z < b.z - EPSILON;
+        }
+    };
+
     // 원기둥(Cylinder) 메쉬 생성 (y축 정렬)
-    void generateCylinder_Lagacy(float radius, float height, int sectors, glm::vec3 centerOffset = glm::vec3(0.0f)) {
+    void generateCylinder_Legacy(float radius, float height, int sectors, glm::vec3 centerOffset = glm::vec3(0.0f)) {
         triangles.clear();
         float halfHeight = height * 0.5f;
 
@@ -522,6 +537,24 @@ public:
             glm::vec3 n = computeNormal(topCenter, p1, p2);
             triangles.push_back({
                 glm::vec4(topCenter, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(n, 0.0f)
+                });
+        }
+
+
+        // 3. 아래쪽 면(Bottom Cap) 생성
+        glm::vec3 bottomCenter(0.0f, -halfHeight, 0.0f);
+        bottomCenter += centerOffset;
+        for (int i = 0; i < sectors; ++i) {
+            float theta1 = ((float)i / sectors) * glm::two_pi<float>();
+            float theta2 = ((float)(i + 1) / sectors) * glm::two_pi<float>();
+
+            glm::vec3 p1(std::cos(theta1) * radius, -halfHeight, std::sin(theta1) * radius);
+            glm::vec3 p2(std::cos(theta2) * radius, -halfHeight, std::sin(theta2) * radius);
+            p1 += centerOffset; p2 += centerOffset;
+
+            glm::vec3 n = computeNormal(bottomCenter, p2, p1);
+            triangles.push_back({
+                glm::vec4(bottomCenter, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(n, 0.0f)
                 });
         }
     }
@@ -604,68 +637,91 @@ public:
         }
     }
 
-    // 둥근 모서리를 가진 캡슐(Capsule) 메쉬 생성 (y축 정렬)
-    // 날카로운 90도 모서리를 반구 형태로 부드럽게 깎아 Jumpy 현상을 원천 차단합니다.
-    void generateCapsule(float radius, float cylinderHeight, int sectors, int rings, glm::vec3 centerOffset = glm::vec3(0.0f)) {
+    // 원뿔(Cone) 메쉬 생성 (y축 정렬)
+    void generateCone(float radius, float height, int sectors, glm::vec3 centerOffset = glm::vec3(0.0f)) {
         triangles.clear();
-        float halfHeight = cylinderHeight * 0.5f; // 직선 원통 구간의 절반 높이
+        float halfHeight = height * 0.5f;
 
-        // 세 점으로 표면의 법선 벡터(바깥쪽)를 계산하는 람다 함수 (기존과 동일)
+        // 세 점으로 표면의 법선 벡터(바깥쪽)를 계산하는 람다 함수
         auto computeNormal = [](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2) {
             return glm::normalize(glm::cross(p2 - p0, p1 - p0));
             };
 
-        // 행(Row)과 열(Col) 인덱스를 기반으로 구면/원통 좌표계를 계산하는 람다 함수
-        auto getPos = [&](int r, int c) -> glm::vec3 {
-            float phi, y, r_xz;
-            if (r <= rings) {
-                // 상단 반구 (Top Hemisphere)
-                phi = (float)r / rings * (glm::pi<float>() / 2.0f);
-                y = halfHeight + radius * std::cos(phi);
-                r_xz = radius * std::sin(phi);
-            }
-            else {
-                // 하단 반구 (Bottom Hemisphere)
-                phi = (glm::pi<float>() / 2.0f) + (float)(r - rings - 1) / rings * (glm::pi<float>() / 2.0f);
-                y = -halfHeight + radius * std::cos(phi);
-                r_xz = radius * std::sin(phi);
-            }
-            float theta = (float)c / sectors * glm::two_pi<float>();
-            return glm::vec3(r_xz * std::cos(theta), y, r_xz * std::sin(theta));
-            };
+        glm::vec3 tip(0.0f, halfHeight, 0.0f);
+        tip += centerOffset;
 
-        int totalRows = 2 * rings + 2;
+        glm::vec3 bottomCenter(0.0f, -halfHeight, 0.0f);
+        bottomCenter += centerOffset;
 
-        // 격자(Grid)를 순회하며 삼각형 메쉬 생성
-        for (int r = 0; r < totalRows - 1; ++r) {
-            for (int c = 0; c < sectors; ++c) {
-                // CCW 방향으로 정점 구성 (바깥쪽을 바라보도록)
-                glm::vec3 p0 = getPos(r + 1, c) + centerOffset;     // Bottom-Left
-                glm::vec3 p1 = getPos(r + 1, c + 1) + centerOffset; // Bottom-Right
-                glm::vec3 p2 = getPos(r, c + 1) + centerOffset;     // Top-Right
-                glm::vec3 p3 = getPos(r, c) + centerOffset;         // Top-Left
+        for (int i = 0; i < sectors; ++i) {
+            float theta1 = ((float)i / sectors) * glm::two_pi<float>();
+            float theta2 = ((float)(i + 1) / sectors) * glm::two_pi<float>();
 
-                // 삼각형 1 (남극인 경우 p0 == p1 이므로 생성 스킵)
-                if (r < totalRows - 2) {
-                    glm::vec3 n1 = computeNormal(p0, p1, p2);
-                    triangles.push_back({
-                        glm::vec4(p0, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(n1, 0.0f)
-                        });
-                }
+            glm::vec3 p1(std::cos(theta1) * radius, -halfHeight, std::sin(theta1) * radius);
+            glm::vec3 p2(std::cos(theta2) * radius, -halfHeight, std::sin(theta2) * radius);
 
-                // 삼각형 2 (북극인 경우 p2 == p3 이므로 생성 스킵)
-                if (r > 0) {
-                    glm::vec3 n2 = computeNormal(p0, p2, p3);
-                    triangles.push_back({
-                        glm::vec4(p0, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(p3, 1.0f), glm::vec4(n2, 0.0f)
-                        });
-                }
-            }
+            p1 += centerOffset;
+            p2 += centerOffset;
+
+            // 1. 측면 삼각형 생성 (tip, p1, p2 순서로 배치하여 법선이 바깥을 향하게 함)
+            glm::vec3 nSide = computeNormal(tip, p1, p2);
+            triangles.push_back({
+                glm::vec4(tip, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(nSide, 0.0f)
+                });
+
+            // 2. 밑면 삼각형 생성 (bottomCenter, p2, p1 순서로 배치하여 법선이 아래를 향하게 함)
+            glm::vec3 nBottom = computeNormal(bottomCenter, p2, p1);
+            triangles.push_back({
+                glm::vec4(bottomCenter, 1.0f), glm::vec4(p2, 1.0f), glm::vec4(p1, 1.0f), glm::vec4(nBottom, 0.0f)
+                });
+        }
+    }
+
+
+    void computeAngleWeightedPseudonormals() {
+        std::map<glm::vec3, glm::vec3, Vec3Comparator> vertexNormals;
+
+        // 1단계: 모든 정점에 대해 각도 가중치 법선 누적
+        for (const auto& tri : triangles) {
+            glm::vec3 p0 = glm::vec3(tri.v0);
+            glm::vec3 p1 = glm::vec3(tri.v1);
+            glm::vec3 p2 = glm::vec3(tri.v2);
+            glm::vec3 n = glm::vec3(tri.normal); // 면 법선
+
+            // 각 정점에서의 엣지 벡터 계산
+            glm::vec3 e01 = glm::normalize(p1 - p0);
+            glm::vec3 e02 = glm::normalize(p2 - p0);
+            glm::vec3 e10 = glm::normalize(p0 - p1);
+            glm::vec3 e12 = glm::normalize(p2 - p1);
+            glm::vec3 e20 = glm::normalize(p0 - p2);
+            glm::vec3 e21 = glm::normalize(p1 - p2);
+
+            // 각도(내각) 계산 (라디안)
+            float angle0 = std::acos(std::clamp(glm::dot(e01, e02), -1.0f, 1.0f));
+            float angle1 = std::acos(std::clamp(glm::dot(e10, e12), -1.0f, 1.0f));
+            float angle2 = std::acos(std::clamp(glm::dot(e20, e21), -1.0f, 1.0f));
+
+            // 맵에 누적 (면 법선 * 각도 가중치)
+            vertexNormals[p0] += n * angle0;
+            vertexNormals[p1] += n * angle1;
+            vertexNormals[p2] += n * angle2;
+        }
+
+        // 2단계: 누적된 법선 정규화 및 삼각형 구조체에 할당
+        for (auto& tri : triangles) {
+            glm::vec3 p0 = glm::vec3(tri.v0);
+            glm::vec3 p1 = glm::vec3(tri.v1);
+            glm::vec3 p2 = glm::vec3(tri.v2);
+
+            tri.n0 = glm::vec4(glm::normalize(vertexNormals[p0]), 0.0f);
+            tri.n1 = glm::vec4(glm::normalize(vertexNormals[p1]), 0.0f);
+            tri.n2 = glm::vec4(glm::normalize(vertexNormals[p2]), 0.0f);
         }
     }
 
     // BVH 구축 시작
     void buildBVH() {
+        computeAngleWeightedPseudonormals();
         bvhNodes.clear();
         std::vector<int> triIndices(triangles.size());
         for (int i = 0; i < triangles.size(); ++i) {
@@ -758,8 +814,9 @@ private:
 
 static SolidObject createCollisionCylinder() {
     SolidObject obj;
-    //obj.generateCylinder(0.2f, 0.4f, 128, glm::vec3(0.0f, -0.5f, 0.0f));
-	obj.generateBeveledCylinder(0.4f, 0.4f, 0.05f, 128, 16, glm::vec3(0.0f, -0.5f, 0.0f));
+    //obj.generateCylinder_Legacy(0.4f, 0.4f, 128, glm::vec3(0.0f, -0.5f, 0.0f));
+	//obj.generateBeveledCylinder(0.4f, 0.4f, 0.05f, 128, 16, glm::vec3(0.0f, -0.5f, 0.0f));
+    obj.generateCone(0.2f, 0.4f, 128, glm::vec3(0.0f, -0.5f, 0.0f));
     //obj.generateCapsule(0.4f, 0.4f, 128, 32, glm::vec3(0.0f, -0.5f, 0.0f));
     obj.buildBVH();
     return obj;
@@ -949,7 +1006,7 @@ private:
     }
 
     void mainLoop() {
-        const double targetFrameTime = 1.0 / 120.0;
+        const double targetFrameTime = 1.0 / 50.0;
         double previousTime = glfwGetTime();
         int frameCount = 0;
     
@@ -2391,7 +2448,7 @@ private:
             // ==========================================
             // 5. CG Solver 루프
             // ==========================================
-            int cgIterations = 15;
+            int cgIterations = 64;
             for (int i = 0; i < cgIterations; i++) {
                 // 5.1. q = A * c
                 pc.totalElements = particleCount;

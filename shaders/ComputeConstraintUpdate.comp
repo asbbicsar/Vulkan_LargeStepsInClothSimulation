@@ -96,8 +96,8 @@ void main() {
         vec3 v_new = v + dv;
 
         vec3 v_new_tangent = v_new - dot(v_new, p) * p;
-        //float slipThreshold = 0.0001; 
-        float slipThreshold = 0.02;
+        float slipThreshold = 0.01; 
+        //float slipThreshold = 0.02;
 
         if (length(v_new_tangent) < slipThreshold) {
             // 속도가 임계치 이하면 다음 스텝부터 고정

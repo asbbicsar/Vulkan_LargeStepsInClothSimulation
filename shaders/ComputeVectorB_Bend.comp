@@ -51,8 +51,8 @@ layout(push_constant) uniform PushConstants {
     uint groupCount;
 } pc;
 
-const float bendStiffness = 2.0e-4;
-const float bendDamping   = 2.0e-5;
+const float bendStiffness = 2.0e-6;
+const float bendDamping   = 2.0e-7;
 
 // ==========================================
 // 3. 메인 컴퓨트 로직
