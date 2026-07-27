@@ -3,15 +3,13 @@
 #define WORKGROUP_SIZE 64
 layout(local_size_x = WORKGROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
 
-// 입력 버퍼 1 (예: r 벡터)
-layout(std430, binding = 5) readonly buffer Residual {
-    vec4 r[];
-};
+// 입력 버퍼 1 (r 벡터)
+layout(std430, binding = 5) readonly buffer Residual { vec4 r[]; };
+// 입력 버퍼 2 (s 벡터)
+layout(std430, binding = 23) readonly buffer VectorS { vec4 s[]; };
 
 // 출력 버퍼 (부분합 저장용, 크기: Workgroup 개수만큼)
-layout(std430, binding = 8) writeonly buffer PartialSums {
-    float partialSums[];
-};
+layout(std430, binding = 8) writeonly buffer PartialSums { float partialSums[]; };
 
 layout(push_constant) uniform PushConstants {
     float dt;
@@ -33,7 +31,7 @@ void main() {
     // 1. 내적 계산 및 Shared Memory 적재
     float dotValue = 0.0;
     if (global_id < pc.totalElements) {
-        dotValue = dot(r[global_id].xyz, r[global_id].xyz);
+        dotValue = dot(r[global_id].xyz, s[global_id].xyz);
     }
     sharedData[local_id] = dotValue;
     

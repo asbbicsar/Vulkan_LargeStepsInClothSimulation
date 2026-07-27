@@ -143,10 +143,10 @@ void main() {
     vec3 force3 = f_stretch_3 + f_shear_3;
 
     // 삼각형 면적에 비례하여 중력을 각 꼭짓점에 1/3씩 분배
-    vec3 gForce = (a * density / 3.0) * gravity;
-    force1 += gForce; 
-    force2 += gForce; 
-    force3 += gForce;
+    // vec3 gForce = (a * density / 3.0) * gravity;
+    // force1 += gForce; 
+    // force2 += gForce; 
+    // force3 += gForce;
 
     // 고정점 처리
     if (nodesIn[tri.p1].isFixed > 0.5) force1 = vec3(0.0);

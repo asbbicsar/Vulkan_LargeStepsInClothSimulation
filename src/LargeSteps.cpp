@@ -814,7 +814,7 @@ private:
 
 static SolidObject createCollisionCylinder() {
     SolidObject obj;
-    //obj.generateCylinder_Legacy(0.4f, 0.4f, 128, glm::vec3(0.0f, -0.5f, 0.0f));
+    //obj.generateCylinder_Legacy(0.4f, 0.4f, 128, glm::vec3(0.0f, -2.5f, 0.0f));
 	//obj.generateBeveledCylinder(0.4f, 0.4f, 0.05f, 128, 16, glm::vec3(0.0f, -0.5f, 0.0f));
     obj.generateCone(0.2f, 0.4f, 128, glm::vec3(0.0f, -0.5f, 0.0f));
     //obj.generateCapsule(0.4f, 0.4f, 128, 32, glm::vec3(0.0f, -0.5f, 0.0f));
@@ -880,8 +880,11 @@ private:
     VkPipeline computeInitCGPipeline;
     VkPipeline computeMatrixAssembly_StretchShearPipeline; // 매 프레임 초반 BCRS 행렬 Value를 조립하는 파이프라인
     VkPipeline computeMatrixAssembly_BendPipeline;
+    VkPipeline computeDiagInvPipeline;
     VkPipeline computeMatrixVectorBCRSPipeline; // CG 루프 내에서 q = Ac를 단번에 수행하는 파이프라인
-    VkPipeline computeDotProductRRPipeline;
+    //VkPipeline computeDotProductRRPipeline;
+    VkPipeline computeDotProductRSPipeline;
+    VkPipeline computeVectorSPipeline;
     VkPipeline computeDotProductCQPipeline;
     VkPipeline computeFinalReductPipeline;
     VkPipeline updateXandRPipeline;
@@ -943,6 +946,11 @@ private:
     VkDeviceMemory constraintForceBufferMemory;
     VkBuffer frictionDampingBuffer;
     VkDeviceMemory frictionDampingBufferMemory;
+    VkBuffer diagInvBuffer;
+    VkDeviceMemory diagInvBufferMemory;
+    VkBuffer vectorSBuffer;
+    VkDeviceMemory vectorSBufferMemory;
+
 
     std::vector<VkBuffer> uniformBuffers;
     std::vector<VkDeviceMemory> uniformBuffersMemory;
@@ -1005,57 +1013,19 @@ private:
         createSyncObjects();
     }
 
-    void mainLoop() {
-        const double targetFrameTime = 1.0 / 50.0;
-        double previousTime = glfwGetTime();
-        int frameCount = 0;
-    
-        while (!glfwWindowShouldClose(window)) {
-            auto frameStart = std::chrono::high_resolution_clock::now();
-    
-            glfwPollEvents();
-    
-            double currentTime = glfwGetTime();
-            frameCount++;
-    
-            // 1초마다 FPS 갱신
-            if (currentTime - previousTime >= 1.0) {
-                // 창 제목 문자열 생성
-                std::string title = "FPS: " + std::to_string(frameCount);
-    
-                // GLFW 창 제목 업데이트
-                glfwSetWindowTitle(window, title.c_str());
-    
-                // 변수 초기화
-                frameCount = 0;
-                previousTime = currentTime;
-            }
-    
-    
-            drawFrame();
-    
-            //프레임 종료 시간 기록 및 경과 시간 계산
-            auto frameEnd = std::chrono::high_resolution_clock::now();
-            std::chrono::duration<double> elapsedTime = frameEnd - frameStart;
-            
-            // 목표 시간보다 빠르게 끝났다면, 남은 시간만큼 대기 (Sleep)
-            if (elapsedTime.count() < targetFrameTime) {
-                std::chrono::duration<double> sleepTime(targetFrameTime - elapsedTime.count());
-                std::this_thread::sleep_for(sleepTime);
-            }
-        }
-    
-        vkDeviceWaitIdle(device);
-    }
-
     //void mainLoop() {
-    //    int frameCount = 0;
+    //    const double targetFrameTime = 1.0 / 1000.0;
     //    double previousTime = glfwGetTime();
+    //    int frameCount = 0;
+    //
     //    while (!glfwWindowShouldClose(window)) {
+    //        auto frameStart = std::chrono::high_resolution_clock::now();
+    //
     //        glfwPollEvents();
-    //        drawFrame();
+    //
     //        double currentTime = glfwGetTime();
     //        frameCount++;
+    //
     //        // 1초마다 FPS 갱신
     //        if (currentTime - previousTime >= 1.0) {
     //            // 창 제목 문자열 생성
@@ -1068,9 +1038,47 @@ private:
     //            frameCount = 0;
     //            previousTime = currentTime;
     //        }
+    //
+    //
+    //        drawFrame();
+    //
+    //        //프레임 종료 시간 기록 및 경과 시간 계산
+    //        auto frameEnd = std::chrono::high_resolution_clock::now();
+    //        std::chrono::duration<double> elapsedTime = frameEnd - frameStart;
+    //        
+    //        // 목표 시간보다 빠르게 끝났다면, 남은 시간만큼 대기 (Sleep)
+    //        if (elapsedTime.count() < targetFrameTime) {
+    //            std::chrono::duration<double> sleepTime(targetFrameTime - elapsedTime.count());
+    //            std::this_thread::sleep_for(sleepTime);
+    //        }
     //    }
+    //
     //    vkDeviceWaitIdle(device);
     //}
+
+    void mainLoop() {
+        int frameCount = 0;
+        double previousTime = glfwGetTime();
+        while (!glfwWindowShouldClose(window)) {
+            glfwPollEvents();
+            drawFrame();
+            double currentTime = glfwGetTime();
+            frameCount++;
+            // 1초마다 FPS 갱신
+            if (currentTime - previousTime >= 1.0) {
+                // 창 제목 문자열 생성
+                std::string title = "FPS: " + std::to_string(frameCount);
+    
+                // GLFW 창 제목 업데이트
+                glfwSetWindowTitle(window, title.c_str());
+    
+                // 변수 초기화
+                frameCount = 0;
+                previousTime = currentTime;
+            }
+        }
+        vkDeviceWaitIdle(device);
+    }
 
     void cleanupSwapChain() {
         for (auto framebuffer : swapChainFramebuffers) {
@@ -1107,8 +1115,11 @@ private:
         //vkDestroyPipeline(device, computeMatrixVector_NodesPipeline, nullptr);
         vkDestroyPipeline(device, computeMatrixAssembly_StretchShearPipeline, nullptr);
         vkDestroyPipeline(device, computeMatrixAssembly_BendPipeline, nullptr);
+		vkDestroyPipeline(device, computeDiagInvPipeline, nullptr);
+		vkDestroyPipeline(device, computeVectorSPipeline, nullptr);
         vkDestroyPipeline(device, computeMatrixVectorBCRSPipeline, nullptr);
-        vkDestroyPipeline(device, computeDotProductRRPipeline, nullptr);
+        //vkDestroyPipeline(device, computeDotProductRRPipeline, nullptr);
+        vkDestroyPipeline(device, computeDotProductRSPipeline, nullptr);
         vkDestroyPipeline(device, computeDotProductCQPipeline, nullptr);
         vkDestroyPipeline(device, computeFinalReductPipeline, nullptr);
         vkDestroyPipeline(device, updateXandRPipeline, nullptr);
@@ -1168,6 +1179,10 @@ private:
 		vkFreeMemory(device, constraintForceBufferMemory, nullptr);
 		vkDestroyBuffer(device, frictionDampingBuffer, nullptr);
 		vkFreeMemory(device, frictionDampingBufferMemory, nullptr);
+		vkDestroyBuffer(device, diagInvBuffer, nullptr);
+		vkFreeMemory(device, diagInvBufferMemory, nullptr);
+		vkDestroyBuffer(device, vectorSBuffer, nullptr);
+        vkFreeMemory(device, vectorSBufferMemory, nullptr);
 
         vkDestroyBuffer(device, indexBuffer, nullptr);
         vkFreeMemory(device, indexBufferMemory, nullptr);
@@ -1551,8 +1566,11 @@ private:
         createPipeline("shaders/ComputeInitCG.comp.spv", computeInitCGPipeline);
         createPipeline("shaders/ComputeMatrixAssembly_StretchShear.comp.spv", computeMatrixAssembly_StretchShearPipeline);
         createPipeline("shaders/ComputeMatrixAssembly_Bend.comp.spv", computeMatrixAssembly_BendPipeline);
+		createPipeline("shaders/ComputeDiagInv.comp.spv", computeDiagInvPipeline);
+		createPipeline("shaders/ComputeVectorS.comp.spv", computeVectorSPipeline);
         createPipeline("shaders/ComputeMatrixVector_BCRS.comp.spv", computeMatrixVectorBCRSPipeline);
-        createPipeline("shaders/ComputeDotProduct_RR.comp.spv", computeDotProductRRPipeline);
+        //createPipeline("shaders/ComputeDotProduct_RR.comp.spv", computeDotProductRRPipeline);
+		createPipeline("shaders/ComputeDotProduct_RS.comp.spv", computeDotProductRSPipeline);
         createPipeline("shaders/ComputeDotProduct_CQ.comp.spv", computeDotProductCQPipeline);
         createPipeline("shaders/ComputeFinalReduct.comp.spv", computeFinalReductPipeline);
         createPipeline("shaders/UpdateXandR.comp.spv", updateXandRPipeline);
@@ -1994,6 +2012,14 @@ private:
         // 6-5. Friction Damping Buffer 생성
         VkDeviceSize frictionBufferSize = sizeof(float) * particleCount;
         createBuffer(frictionBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, frictionDampingBuffer, frictionDampingBufferMemory);
+
+        // 7. Preconditioner Buffer 생성
+        VkDeviceSize preconditionerBufferSize = sizeof(BCRSBlock) * particleCount;
+        createBuffer(preconditionerBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, diagInvBuffer, diagInvBufferMemory);
+
+		// 8. Vector S Buffer 생성
+		VkDeviceSize vectorSBufferSize = sizeof(glm::vec4) * particleCount;
+		createBuffer(vectorSBufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, vectorSBuffer, vectorSBufferMemory);
     }
 
     void createSolidBuffer() {
@@ -2112,8 +2138,9 @@ private:
 		// 14: BCRS Row Pointer, 15: BCRS Column Index, 16: BCRS Value Buffer
 		// 17: Constraint Data, 18: BVH Node, 19: Solid Triangle, 20: Constraint Force
 		// 21: Friction Damping Buffer
-        std::array<VkDescriptorSetLayoutBinding, 22> layoutBindings{};
-        for (int i = 0; i < 22; i++) {
+		// 22: Preconditioner Buffer, 23: Vector S Buffer
+        std::array<VkDescriptorSetLayoutBinding, 24> layoutBindings{};
+        for (int i = 0; i < 24; i++) {
             layoutBindings[i].binding = i;
             layoutBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             layoutBindings[i].descriptorCount = 1;
@@ -2178,9 +2205,11 @@ private:
 			VkDescriptorBufferInfo solidTriangleInfo{ solidTriangleBuffer, 0, VK_WHOLE_SIZE };
             VkDescriptorBufferInfo constraintForceInfo{ constraintForceBuffer, 0, VK_WHOLE_SIZE };
 			VkDescriptorBufferInfo frictionDampingInfo{ frictionDampingBuffer, 0, VK_WHOLE_SIZE };
+            VkDescriptorBufferInfo diagInvInfo{ diagInvBuffer, 0, VK_WHOLE_SIZE };
+			VkDescriptorBufferInfo vectorSInfo{ vectorSBuffer, 0, VK_WHOLE_SIZE };
 
             // --- 3. WriteDescriptorSet ---
-            std::array<VkWriteDescriptorSet, 22> descriptorWrites{};
+            std::array<VkWriteDescriptorSet, 24> descriptorWrites{};
 
             auto addWrite = [&](uint32_t binding, VkDescriptorBufferInfo* bufferInfo) {
                 descriptorWrites[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2214,6 +2243,8 @@ private:
             addWrite(19, &solidTriangleInfo);
             addWrite(20, &constraintForceInfo);
 			addWrite(21, &frictionDampingInfo);
+			addWrite(22, &diagInvInfo);
+			addWrite(23, &vectorSInfo);
             vkUpdateDescriptorSets(device, static_cast<uint32_t>(descriptorWrites.size()), descriptorWrites.data(), 0, nullptr);
         }
     }
@@ -2426,6 +2457,15 @@ private:
             dispatchColorGroups(triColoring.groups, computeMatrixAssembly_StretchShearPipeline);
             dispatchColorGroups(bendColoring.groups, computeMatrixAssembly_BendPipeline);
 
+
+            // ==========================================
+			// 신규. Preconditioner 계산 (Compute Preconditioner)
+            // ==========================================
+			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDiagInvPipeline);
+			vkCmdPushConstants(commandBuffer, computePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(MeshPushConstants), &pc);
+			vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+            addComputeBarrier();
+
             // ==========================================
             // 4. CG 초기화 (Init CG)
             // ==========================================
@@ -2433,7 +2473,12 @@ private:
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
 
-            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
+            // [신규] 초기 s_0 계산
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeVectorSPipeline);
+            vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+            addComputeBarrier();
+
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRSPipeline);
             vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
             addComputeBarrier();
 
@@ -2483,8 +2528,14 @@ private:
                 vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
                 addComputeBarrier();
 
+                // 신규. Vector S 계산
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeVectorSPipeline);
+                vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
+                addComputeBarrier();
+
                 // 5.5. r_dot_r_new 계산
-                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
+                //vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRRPipeline);
+                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, computeDotProductRSPipeline);
                 vkCmdDispatch(commandBuffer, groupCountX, 1, 1);
                 addComputeBarrier();
 

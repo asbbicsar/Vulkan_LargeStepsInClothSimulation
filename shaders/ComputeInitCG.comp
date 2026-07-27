@@ -36,6 +36,7 @@ layout(std430, binding = 14) readonly buffer RowPtr { uint row_ptr[]; };
 layout(std430, binding = 15) readonly buffer ColIdx { uint col_idx[]; };
 layout(std430, binding = 16) readonly buffer BCRSVal { BCRSBlock A_val[]; };
 layout(std430, binding = 17) readonly buffer ConstraintBuffer { ConstraintData constraints[]; };
+layout(std430, binding = 22) readonly buffer DiagInvBuffer { BCRSBlock diagInv[]; };
 
 layout(push_constant) uniform PushConstants {
     float dt; 
@@ -95,15 +96,19 @@ void main() {
     
     // [중요] 논문의 수학적 일관성을 유지하는 잔차 도출: r = b - Az
     vec3 r_val = b_val - Az;
-    
-    
-    // 3. 필터링 (ndof에 따른 분기)
     r_val = filterVector(r_val, c_data.ndof, c_data.p.xyz, c_data.q.xyz);
-    
-    // 3. r, c 저장
     r[index] = vec4(r_val, 0.0);
     
-    // 최적화: c = filter(r)인데, 이미 r = filter(b)이므로
-    // filter(filter(b))는 filter(b)와 같음. 따라서 r_val을 그대로 대입.
-    c[index] = vec4(r_val, 0.0);
+    mat3 P = mat3(
+        diagInv[index].m[0], diagInv[index].m[1], diagInv[index].m[2], 
+        diagInv[index].m[3], diagInv[index].m[4], diagInv[index].m[5], 
+        diagInv[index].m[6], diagInv[index].m[7], diagInv[index].m[8]  
+    );
+    mat3 P_inv = inverse(P);
+    
+    vec3 P_inv_r = P_inv * r_val;
+    
+    // 필터링 적용 후 초기 c 저장
+    vec3 c_val = filterVector(P_inv_r, c_data.ndof, c_data.p.xyz, c_data.q.xyz);
+    c[index] = vec4(c_val, 0.0);
 }

@@ -31,6 +31,7 @@ layout(std430, binding = 9) readonly buffer CGResultBuffer {
     float padding[3];
 } cg;
 layout(binding = 17) buffer ConstraintBuffer { ConstraintData constraints[]; };
+layout(binding = 23) readonly buffer VectorS { vec4 s[]; };
 
 layout(push_constant) uniform PushConstants {
     float dt;
@@ -66,7 +67,8 @@ void main() {
     }
 
     // c_{k+1} = r_{k+1} + beta * c_k
-    vec3 updated_c = r_vec + safe_beta * c_prev;
+    // vec3 updated_c = r_vec + safe_beta * c_prev;
+    vec3 updated_c = s[index].xyz + safe_beta * c_prev;
 
     ConstraintData c_data = constraints[index];
     updated_c = filterVector(updated_c, c_data.ndof, c_data.p.xyz, c_data.q.xyz);

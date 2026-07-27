@@ -12,8 +12,9 @@ layout(std430, binding = 9) buffer CGResultBuffer {
 
 void main() {
     float denom = cg.c_dot_q;
-    if (abs(denom) < 1e-7) denom = 1e-7; // 0으로 나누기 방지
-    
+    if (abs(denom) < 1e-20) {
+        denom = (denom < 0.0) ? -1e-20 : 1e-20; 
+    }
     // alpha = delta / (c^T * q)
     cg.alpha = cg.r_dot_r_old / denom;
 }

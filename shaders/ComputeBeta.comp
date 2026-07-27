@@ -11,9 +11,10 @@ layout(std430, binding = 9) buffer CGResultBuffer {
 } cg;
 
 void main() {
-    float denom = cg.r_dot_r_old;
-    if (abs(denom) < 1e-7) denom = 1e-7;
-    
+    float denom = cg.r_dot_r_old; // (또는 cg.c_dot_q)
+    if (abs(denom) < 1e-20) {
+        denom = (denom < 0.0) ? -1e-20 : 1e-20; 
+    }
     // beta = delta_new / delta_old
     cg.beta = cg.r_dot_r_new / denom;
     
